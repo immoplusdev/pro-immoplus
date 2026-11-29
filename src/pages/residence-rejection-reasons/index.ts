@@ -1,0 +1,1 @@
+export { ResidenceRejectionReasonList } from "./list";

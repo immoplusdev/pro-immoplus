@@ -12,6 +12,7 @@ import {Link, useLocation} from "react-router-dom";
 import {ArrowRightOutlined} from "@ant-design/icons";
 import {SearchInput} from "@/components/filters";
 import {ExportTableButton} from "@/components/export/export-table-button";
+import {RejectResidenceButton} from "@/pages/residences/rejection/reject-residence-button";
 
 const BORDER_COLOR = "#E5E3DC";
 const TEXT_SECONDARY = "#5F5E5A";
@@ -209,6 +210,13 @@ export function ListResidenceTable({filters, activeMenu}: Props) {
                                     style={{background: "#FFFFFF", border: `1px solid ${BORDER_COLOR}`, color: TEXT_SECONDARY}}
                                 />
                             </Link>
+                            <RejectResidenceButton
+                                hideText
+                                size="small"
+                                residenceId={record.id ? String(record.id) : undefined}
+                                residenceName={record.nom}
+                                statusValidation={record.statusValidation}
+                            />
                             <DeleteButton
                                 hideText
                                 size="small"

@@ -7,6 +7,9 @@ import {ResidenceDataFields} from "@/pages/residences/components/edit-read-only-
 import {SeedResidenceRating} from "@/pages/residences/components/seed-residence-rating";
 import {useTranslate} from "@refinedev/core";
 import {Button, Col, Form, Row, Space} from "antd";
+import {RejectResidenceButton} from "@/pages/residences/rejection/reject-residence-button";
+import {LastRejectionAlert} from "@/pages/residences/rejection/last-rejection-alert";
+import type {LastRejection, RejectedResidence} from "@/pages/residence-rejection-reasons/types";
 import {extractRelationId} from "@/lib/helpers";
 import {StayResidenceSection} from "@/pages/residences/stay/stay-residence-section";
 import {
@@ -46,6 +49,19 @@ export const EditResidence: React.FC = () => {
     const isStay = isStayResidence(residencesData);
     isStayRef.current = isStay;
 
+    // Réponse du POST /reject, affichée tout de suite ; remplacée par la fiche rechargée.
+    const [rejected, setRejected] = useState<RejectedResidence>();
+    useEffect(() => setRejected(undefined), [residencesData]);
+    const statusValidation: string | undefined = rejected?.statusValidation ?? residencesData?.statusValidation;
+    const lastRejection: LastRejection | null | undefined =
+        rejected ? rejected.lastRejection : residencesData?.lastRejection;
+
+    const onRejected = (residence: RejectedResidence) => {
+        setRejected(residence);
+        // Sinon « Enregistrer » renverrait l'ancien statut et annulerait le rejet.
+        form?.setFieldsValue({statusValidation: residence.statusValidation});
+    };
+
     // Les champs séjour vivent sous `stay`, avec les noms d'écriture du PATCH.
     const stayInitialValues = useMemo(
         () => (isStay ? toStayFormValues(residencesData) : undefined),
@@ -84,6 +100,12 @@ export const EditResidence: React.FC = () => {
                     >
                         Refresh
                     </Button>
+                    <RejectResidenceButton
+                        residenceId={residencesData?.id != null ? String(residencesData.id) : undefined}
+                        residenceName={residencesData?.nom}
+                        statusValidation={statusValidation}
+                        onRejected={onRejected}
+                    />
                     <DeleteButton
                         recordItemId={residencesData?.id}
                         onSuccess={goBack}
@@ -98,13 +120,14 @@ export const EditResidence: React.FC = () => {
                 </Space>
             }
         >
+            <LastRejectionAlert statusValidation={statusValidation} lastRejection={lastRejection} />
             <Form {...formProps} onFinish={onFinish} layout="vertical" >
                 <Row gutter={[32, 32]} style={{ marginTop: 32,}}>
                     <Col xs={24} md={24} lg={24} xl={16}>
                         <ResidenceDataFields translate={translate} residencesData={residencesData} />
                     </Col>
                     <Col xs={24} md={24} lg={24} xl={8}>
-                        <ResidenceEditActionFields translate={translate} ownerId={extractRelationId(residencesData?.proprietaire)} />
+                        <ResidenceEditActionFields translate={translate} ownerId={extractRelationId(residencesData?.proprietaire)} statusValidation={statusValidation} />
                     </Col>
                 </Row>
                 {isStay && (

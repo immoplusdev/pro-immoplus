@@ -17,6 +17,8 @@ import { Navigation, Pagination, Scrollbar, A11y } from 'swiper/modules';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import {getCarouselUrls} from "@/lib/helpers";
 import {SeedResidenceRating} from "@/pages/residences/components/seed-residence-rating";
+import {RejectResidenceButton} from "@/pages/residences/rejection/reject-residence-button";
+import {LastRejectionAlert} from "@/pages/residences/rejection/last-rejection-alert";
 
 const {Title} = Typography;
 
@@ -27,7 +29,20 @@ export const ShowResidence = () => {
     const record = data?.data;
 
     return (
-        <Show isLoading={isLoading}>
+        <Show
+            isLoading={isLoading}
+            headerButtons={({defaultButtons}) => (
+                <>
+                    {defaultButtons}
+                    <RejectResidenceButton
+                        residenceId={record?.id ? String(record.id) : undefined}
+                        residenceName={record?.nom}
+                        statusValidation={record?.statusValidation}
+                    />
+                </>
+            )}
+        >
+            <LastRejectionAlert statusValidation={record?.statusValidation} lastRejection={record?.lastRejection} />
             <Form
                 labelCol={{span: 200}}
                 wrapperCol={{span: 130}}
