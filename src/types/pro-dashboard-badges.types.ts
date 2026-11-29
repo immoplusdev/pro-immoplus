@@ -20,6 +20,9 @@ export type ActiveProDashboardBadge = Exclude<ProDashboardBadge, null>;
 export interface ProDashboardBadgeConfig {
   serviceKey: ProDashboardServiceKey;
   badge: ProDashboardBadge;
+  /** Couleur personnalisée renvoyée par l'API lorsque le badge est actif. */
+  badgeBackgroundColor?: string | null;
+  badgeTextColor?: string | null;
   version: number;
 }
 
@@ -73,6 +76,20 @@ export const PRO_DASHBOARD_BADGE_STYLES: Record<ActiveProDashboardBadge, BadgeSt
 };
 
 export const NO_BADGE_LABEL = "Aucun";
+
+export const isHexColor = (value: unknown): value is string =>
+  typeof value === "string" && /^#[0-9A-Fa-f]{6}$/.test(value);
+
+/** Choisit une couleur de texte lisible sur la couleur choisie. */
+export const getBadgeTextColor = (background: string): string => {
+  if (!isHexColor(background)) return "#FFFFFF";
+  const channels = [1, 3, 5].map((offset) => {
+    const value = parseInt(background.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  return luminance > 0.179 ? "#000000" : "#FFFFFF";
+};
 
 export const PUBLISH_WARNING =
   "Le badge sera affiché à tous les pros, y compris ceux qui avaient vu la version précédente.";

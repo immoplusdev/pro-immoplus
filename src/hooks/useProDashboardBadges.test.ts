@@ -51,6 +51,14 @@ describe("getBadgeTagProps (rendu des tags)", () => {
   it("null : pas de tag (« Aucun »)", () => {
     expect(getBadgeTagProps(null)).toBeNull();
   });
+
+  it("utilise la couleur personnalisée et adapte le contraste du texte", () => {
+    expect(getBadgeTagProps("NEW", "#F5E7A0")).toEqual({
+      label: "NEW",
+      color: "#F5E7A0",
+      style: { color: "#000000", borderColor: "#F5E7A0" },
+    });
+  });
 });
 
 describe("isRemoveDisabled", () => {
@@ -108,6 +116,16 @@ describe("module API", () => {
     put.mockResolvedValue({ data: { data: { serviceKey: "residences", badge: null, version: 5 } } });
     await publishProDashboardBadge("residences", null);
     expect(put).toHaveBeenCalledWith(expect.any(String), { badge: null });
+  });
+
+  it("envoie et vérifie une couleur personnalisée", async () => {
+    const updated = { serviceKey: "residences", badge: "NEW", badgeBackgroundColor: "#123456", version: 4 };
+    put.mockResolvedValue({ data: { data: updated } });
+    await expect(publishProDashboardBadge("residences", "NEW", "#123456")).resolves.toEqual(updated);
+    expect(put).toHaveBeenCalledWith("https://api.test/admin/pro-dashboard-badges/residences", {
+      badge: "NEW",
+      badgeBackgroundColor: "#123456",
+    });
   });
 
   it("rejette une réponse sans enveloppe", async () => {

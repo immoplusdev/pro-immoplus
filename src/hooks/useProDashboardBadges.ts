@@ -11,6 +11,8 @@ import {
   REMOVE_WARNING,
   REPUBLISH_WARNING,
   getServiceLabel,
+  getBadgeTextColor,
+  isHexColor,
   type ProDashboardBadge,
   type ProDashboardBadgeConfig,
   type ProDashboardServiceKey,
@@ -39,10 +41,18 @@ export async function getProDashboardBadges(signal?: AbortSignal): Promise<ProDa
 /** PUT /admin/pro-dashboard-badges/:serviceKey. Chaque appel crée une version, même à valeur égale. */
 export async function publishProDashboardBadge(
   serviceKey: ProDashboardServiceKey,
-  badge: ProDashboardBadge
+  badge: ProDashboardBadge,
+  badgeBackgroundColor?: string
 ): Promise<ProDashboardBadgeConfig> {
-  const res = await axiosInstance.put<unknown>(`${BASE}/${encodeURIComponent(serviceKey)}`, { badge });
-  return unwrapData<ProDashboardBadgeConfig>(res.data);
+  const body = badge !== null && badgeBackgroundColor
+    ? { badge, badgeBackgroundColor }
+    : { badge };
+  const res = await axiosInstance.put<unknown>(`${BASE}/${encodeURIComponent(serviceKey)}`, body);
+  const row = unwrapData<ProDashboardBadgeConfig>(res.data);
+  if (badgeBackgroundColor && row.badgeBackgroundColor?.toUpperCase() !== badgeBackgroundColor.toUpperCase()) {
+    throw new Error("L'API n'a pas enregistré la couleur du badge.");
+  }
+  return row;
 }
 
 // ---------------------------------------------------------------------------
@@ -50,14 +60,15 @@ export async function publishProDashboardBadge(
 // ---------------------------------------------------------------------------
 
 /** Props du <Tag> d'un badge actif ; `null` = « Aucun ». */
-export function getBadgeTagProps(badge: ProDashboardBadge) {
+export function getBadgeTagProps(badge: ProDashboardBadge, backgroundColor?: string | null) {
   if (badge === null) return null;
   const style = PRO_DASHBOARD_BADGE_STYLES[badge];
   if (!style) return null;
+  const background = isHexColor(backgroundColor) ? backgroundColor : style.backgroundColor;
   return {
     label: style.label,
-    color: style.backgroundColor,
-    style: { color: style.textColor, borderColor: style.backgroundColor },
+    color: background,
+    style: { color: getBadgeTextColor(background), borderColor: background },
   };
 }
 
@@ -106,6 +117,9 @@ export type PublishErrorAction =
   | { kind: "retryable"; message: string };
 
 export function getPublishErrorAction(error: unknown): PublishErrorAction {
+  if (error instanceof Error && error.message === "L'API n'a pas enregistré la couleur du badge.") {
+    return { kind: "invalid", message: error.message };
+  }
   const status = getErrorStatus(error);
   if (status === 401) return { kind: "unauthenticated" };
   if (status === 403) return { kind: "forbidden" };
@@ -164,11 +178,11 @@ export function usePublishProDashboardBadge() {
   }, []);
 
   const publish = useCallback(
-    async (serviceKey: ProDashboardServiceKey, badge: ProDashboardBadge): Promise<PublishResult | undefined> => {
+    async (serviceKey: ProDashboardServiceKey, badge: ProDashboardBadge, badgeBackgroundColor?: string): Promise<PublishResult | undefined> => {
       if (inFlight.current.has(serviceKey)) return undefined;
       setPending(serviceKey, badge);
       try {
-        const row = await publishProDashboardBadge(serviceKey, badge);
+        const row = await publishProDashboardBadge(serviceKey, badge, badgeBackgroundColor);
         queryClient.setQueryData<ProDashboardBadgeConfig[]>(KEY, (rows) => replaceBadgeRow(rows, row));
         return { ok: true, row };
       } catch (error) {

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { List } from "@refinedev/antd";
-import { App, Button, Popconfirm, Result, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, ColorPicker, Popconfirm, Result, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { AdminAccessDenied } from "@/components/auth/admin-route";
 import { getErrorStatus } from "@/lib/helpers/api-response.helper";
@@ -17,13 +17,14 @@ import {
   NO_BADGE_LABEL,
   PRO_DASHBOARD_BADGE_STYLES,
   getServiceLabel,
+  isHexColor,
   type ProDashboardBadge,
   type ProDashboardBadgeConfig,
   type ProDashboardServiceKey,
 } from "@/types/pro-dashboard-badges.types";
 
-export const ProDashboardBadgeTag: React.FC<{ badge: ProDashboardBadge }> = ({ badge }) => {
-  const props = getBadgeTagProps(badge);
+export const ProDashboardBadgeTag: React.FC<{ badge: ProDashboardBadge; backgroundColor?: string | null }> = ({ badge, backgroundColor }) => {
+  const props = getBadgeTagProps(badge, backgroundColor);
   if (!props) return <Typography.Text type="secondary">{NO_BADGE_LABEL}</Typography.Text>;
   return (
     <Tag color={props.color} style={props.style}>
@@ -35,14 +36,15 @@ export const ProDashboardBadgeTag: React.FC<{ badge: ProDashboardBadge }> = ({ b
 interface ActionButtonProps {
   row: ProDashboardBadgeConfig;
   target: ProDashboardBadge;
+  backgroundColor?: string;
   label: string;
   loading: boolean;
   disabled: boolean;
   danger?: boolean;
-  onConfirm: (serviceKey: ProDashboardServiceKey, badge: ProDashboardBadge) => void;
+  onConfirm: (serviceKey: ProDashboardServiceKey, badge: ProDashboardBadge, backgroundColor?: string) => void;
 }
 
-const ActionButton: React.FC<ActionButtonProps> = ({ row, target, label, loading, disabled, danger, onConfirm }) => {
+const ActionButton: React.FC<ActionButtonProps> = ({ row, target, backgroundColor, label, loading, disabled, danger, onConfirm }) => {
   const { title, lines } = getConfirmContent(row, target);
   return (
     <Popconfirm
@@ -52,13 +54,14 @@ const ActionButton: React.FC<ActionButtonProps> = ({ row, target, label, loading
           {lines.map((line) => (
             <div key={line}>{line}</div>
           ))}
+          {target !== null && backgroundColor && <div>Couleur publiée : {backgroundColor}</div>}
         </div>
       }
       okText="Confirmer"
       cancelText="Annuler"
       okButtonProps={{ danger }}
       disabled={disabled}
-      onConfirm={() => onConfirm(row.serviceKey, target)}
+      onConfirm={() => onConfirm(row.serviceKey, target, backgroundColor)}
     >
       <Button size="small" danger={danger} loading={loading} disabled={disabled}>
         {label}
@@ -72,11 +75,21 @@ export const ProDashboardBadgesPage: React.FC = () => {
   const { data, isLoading, isFetching, error, refetch } = useProDashboardBadges();
   const { publish, pending, isAnyPending } = usePublishProDashboardBadge();
   const [forbidden, setForbidden] = useState(false);
+  const [draftColors, setDraftColors] = useState<Partial<Record<ProDashboardServiceKey, string>>>({});
+  const supportsBadgeColors = data?.length
+    ? data.every((row) => Object.prototype.hasOwnProperty.call(row, "badgeBackgroundColor"))
+    : false;
 
-  const handlePublish = async (serviceKey: ProDashboardServiceKey, badge: ProDashboardBadge) => {
-    const result = await publish(serviceKey, badge);
+  const handlePublish = async (serviceKey: ProDashboardServiceKey, badge: ProDashboardBadge, color?: string) => {
+    const selectedColor = badge === null ? undefined : color ?? draftColors[serviceKey];
+    const result = await publish(serviceKey, badge, selectedColor);
     if (!result) return;
     if (result.ok) {
+      setDraftColors((current) => {
+        const next = { ...current };
+        delete next[serviceKey];
+        return next;
+      });
       message.success(getPublishSuccessMessage(result.row));
       return;
     }
@@ -104,7 +117,7 @@ export const ProDashboardBadgesPage: React.FC = () => {
                 style={{ padding: 0 }}
                 onClick={() => {
                   message.destroy(key);
-                  void handlePublish(serviceKey, badge);
+                  void handlePublish(serviceKey, badge, selectedColor);
                 }}
               >
                 Réessayer
@@ -136,7 +149,34 @@ export const ProDashboardBadgesPage: React.FC = () => {
       title: "Badge actuel",
       dataIndex: "badge",
       key: "badge",
-      render: (badge: ProDashboardBadge) => <ProDashboardBadgeTag badge={badge} />,
+      render: (badge: ProDashboardBadge, row: ProDashboardBadgeConfig) => (
+        <ProDashboardBadgeTag badge={badge} backgroundColor={row.badgeBackgroundColor} />
+      ),
+    },
+    {
+      title: "Couleur du badge",
+      key: "badgeColor",
+      render: (_: unknown, row: ProDashboardBadgeConfig) => {
+        const currentColor = isHexColor(row.badgeBackgroundColor)
+          ? row.badgeBackgroundColor
+          : PRO_DASHBOARD_BADGE_STYLES[row.badge ?? "NEW"].backgroundColor;
+        const selectedColor = draftColors[row.serviceKey] ?? currentColor;
+        return (
+          <Space>
+            <ColorPicker
+              aria-label={`Couleur du badge pour ${getServiceLabel(row.serviceKey)}`}
+              value={selectedColor}
+              disabled={pending.has(row.serviceKey) || !supportsBadgeColors}
+              onChangeComplete={(color) => setDraftColors((current) => ({
+                ...current,
+                [row.serviceKey]: color.toHexString().toUpperCase(),
+              }))}
+            />
+            <Typography.Text code>{selectedColor.toUpperCase()}</Typography.Text>
+            {draftColors[row.serviceKey] && <ProDashboardBadgeTag badge={row.badge ?? "NEW"} backgroundColor={selectedColor} />}
+          </Space>
+        );
+      },
     },
     {
       title: "Version",
@@ -150,11 +190,13 @@ export const ProDashboardBadgesPage: React.FC = () => {
       render: (_: unknown, row: ProDashboardBadgeConfig) => {
         const isRowPending = pending.has(row.serviceKey);
         const pendingTarget = pending.get(row.serviceKey);
+        const selectedColor = draftColors[row.serviceKey];
         return (
           <Space wrap>
             <ActionButton
               row={row}
               target="NEW"
+              backgroundColor={selectedColor}
               label="Publier NEW"
               loading={isRowPending && pendingTarget === "NEW"}
               disabled={isRowPending}
@@ -163,6 +205,7 @@ export const ProDashboardBadgesPage: React.FC = () => {
             <ActionButton
               row={row}
               target="UPDATE"
+              backgroundColor={selectedColor}
               label="Publier UPDATE"
               loading={isRowPending && pendingTarget === "UPDATE"}
               disabled={isRowPending}
@@ -206,6 +249,18 @@ export const ProDashboardBadgesPage: React.FC = () => {
         n'affiche plus aucun badge. Chaque publication crée une nouvelle version : republier le même badge le
         réaffiche à tous les pros, y compris ceux qui l'avaient déjà vu.
       </Typography.Paragraph>
+      <Typography.Paragraph type="secondary">
+        Choisissez une couleur pour chaque service, puis publiez NEW ou UPDATE pour l'enregistrer et l'afficher aux pros.
+      </Typography.Paragraph>
+      {data && !supportsBadgeColors && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Couleurs personnalisées indisponibles"
+          description="L'API doit renvoyer badgeBackgroundColor pour chaque service et accepter cette valeur lors de la publication."
+        />
+      )}
 
       {error && !data ? (
         <Result
