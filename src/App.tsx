@@ -45,6 +45,8 @@ import {
   PieChartOutlined,
   EnvironmentOutlined,
   ExclamationCircleOutlined,
+  StopOutlined,
+  NotificationOutlined,
 } from "@ant-design/icons";
 import { ColorModeContextProvider } from "./contexts/color-mode";
 import { API_URL, PROJECT_ID } from "@/configs/app.config";
@@ -358,6 +360,22 @@ function App() {
                   meta: {
                     icon: <ExclamationCircleOutlined />,
                     label: "Motifs d'échec",
+                  },
+                },
+                {
+                  name: "admin/residence-rejection-reasons",
+                  list: "/residence-rejection-reasons",
+                  meta: {
+                    icon: <StopOutlined />,
+                    label: "Motifs de rejet",
+                  },
+                },
+                {
+                  name: "admin/pro-dashboard-badges",
+                  list: "/admin/pro-dashboard-badges",
+                  meta: {
+                    icon: <NotificationOutlined />,
+                    label: "Badges tableau de bord pro",
                   },
                 },
                 {

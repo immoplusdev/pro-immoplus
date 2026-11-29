@@ -134,6 +134,8 @@ import { RelaisInterestsList } from "@/pages/admin/relais/interests";
 import { RelaisDetail } from "@/pages/admin/relais/detail";
 import { LocationExportPage } from "@/pages/admin/location";
 import { FailureReasonList } from "@/pages/failure-reasons";
+import { ResidenceRejectionReasonList } from "@/pages/residence-rejection-reasons";
+import { ProDashboardBadgesPage } from "@/pages/admin/pro-dashboard-badges";
 import { AdminRoute } from "@/components/auth/admin-route";
 import { ResourceRoute } from "@/components/auth/resource-route";
 
@@ -379,8 +381,19 @@ export function AppRoutes() {
         <Route path={"/admin/location"} element={<AdminRoute />}>
           <Route index element={<LocationExportPage />} />
         </Route>
+        {/* GET/PUT réservés au rôle Admin côté back. */}
+        <Route path={"/admin/pro-dashboard-badges"} element={<AdminRoute />}>
+          <Route index element={<ProDashboardBadgesPage />} />
+        </Route>
         <Route path={"/failure-reasons"} element={<AdminRoute />}>
           <Route index element={<FailureReasonList />} />
+        </Route>
+        {/* Lecture : Admin, Financier, Commercial ; gestion réservée à l'Admin (dans la page et côté back). */}
+        <Route
+          path={"/residence-rejection-reasons"}
+          element={<ResourceRoute resource="admin/residence-rejection-reasons" />}
+        >
+          <Route index element={<ResidenceRejectionReasonList />} />
         </Route>
         <Route path={"/statistics"}>
           <Route index element={<Statistics />} />
