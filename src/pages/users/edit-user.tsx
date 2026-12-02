@@ -19,6 +19,7 @@ import { UserLocationTab } from "./components/user-location-tab";
 import { UserResidencesTab } from "./components/user-residences-tab";
 import { ClientStatisticsSection } from "@/components/admin/clients-statistiques/ClientStatisticsSection";
 import { CreateReservationButton } from "@/components/admin/reservation-creation/CreateReservationButton";
+import { ClientBookingModeCard } from "./components/client-booking-mode-card";
 
 const localStorageProvider = getLocalStorageProvider();
 
@@ -83,22 +84,25 @@ export const EditUser: React.FC = () => {
     );
 
   const informations = (
-    <Form {...formProps} layout="vertical">
-      <Row gutter={[32, 32]} style={{ marginTop: 16 }}>
-        <Col xs={24} md={24} lg={16}>
-          <UsersEditDataFields
-            translate={translate}
-            data={usersData}
-            walletData={walletData}
-            onWalletUpdate={() => refetchWallet()}
-            canViewFinancialData={canViewFinancialData}
-          />
-        </Col>
-        <Col xs={24} md={24} lg={8}>
-          <UsersEditActionFields translate={translate} />
-        </Col>
-      </Row>
-    </Form>
+    <>
+      <Form {...formProps} layout="vertical">
+        <Row gutter={[32, 32]} style={{ marginTop: 16 }}>
+          <Col xs={24} md={24} lg={16}>
+            <UsersEditDataFields
+              translate={translate}
+              data={usersData}
+              walletData={walletData}
+              onWalletUpdate={() => refetchWallet()}
+              canViewFinancialData={canViewFinancialData}
+            />
+          </Col>
+          <Col xs={24} md={24} lg={8}>
+            <UsersEditActionFields translate={translate} />
+          </Col>
+        </Row>
+      </Form>
+      {isCustomer && userId && <ClientBookingModeCard clientId={userId} canEdit={isAdmin} />}
+    </>
   );
 
   const tabItems: TabsProps["items"] = [
