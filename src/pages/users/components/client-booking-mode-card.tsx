@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, App, Button, Card, Descriptions, Form, Input, Modal, Select, Spin, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Spin, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_URL } from "@/configs/app.config";
 import { extractErrorMessage } from "@/lib/helpers";
@@ -29,6 +29,24 @@ interface BookingModeForm {
   reason: string;
 }
 
+interface ResetRiskForm {
+  reason: string;
+}
+
+interface ResetRiskResult extends ClientBookingMode {
+  resetEventId: string;
+  countedCancellations30d: number;
+}
+
+const reasonRules = [{
+  validator: (_: unknown, value: string) => {
+    const length = value?.trim().length ?? 0;
+    return length >= 1 && length <= 1000
+      ? Promise.resolve()
+      : Promise.reject(new Error("Indiquez un motif de 1 à 1 000 caractères"));
+  },
+}];
+
 const modeLabel: Record<BookingMode, string> = {
   PAY_NOW: "Paiement immédiat",
   REQUEST: "Demande de réservation",
@@ -43,7 +61,9 @@ const levelLabel: Record<ClientBookingMode["effective"]["level"], string> = {
 
 export function ClientBookingModeCard({ clientId, canEdit }: { clientId: string; canEdit: boolean }) {
   const [open, setOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [form] = Form.useForm<BookingModeForm>();
+  const [resetForm] = Form.useForm<ResetRiskForm>();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const queryKey = ["client-booking-mode", clientId];
@@ -75,16 +95,42 @@ export function ClientBookingModeCard({ clientId, canEdit }: { clientId: string;
     onError: (error) => message.error(extractErrorMessage(error, "Impossible de modifier le mode de réservation")),
   });
 
+  const resetRisk = useMutation({
+    mutationFn: async (values: ResetRiskForm) => {
+      const response = await axiosInstance.post<{ data: ResetRiskResult }>(
+        `${API_URL}/admin/clients/${encodeURIComponent(clientId)}/payment-risk/reset`,
+        { reason: values.reason.trim() },
+      );
+      return response.data.data;
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData<ClientBookingMode>(queryKey, {
+        clientId: result.clientId,
+        effective: result.effective,
+        override: result.override,
+      });
+      setResetOpen(false);
+      resetForm.resetFields();
+      message.success("Compteur de risque remis à zéro");
+    },
+    onError: (error) => message.error(extractErrorMessage(error, "Impossible de remettre le risque à zéro")),
+  });
+
   const data = bookingMode.data;
 
   return (
     <Card
       title="Mode de réservation du client"
       style={{ marginTop: 24, border: "1px solid #E8E9EE", borderRadius: 10 }}
-      extra={canEdit && data ? <Button onClick={() => {
-        form.setFieldsValue({ mode: data.override?.mode ?? "AUTO", reason: "" });
-        setOpen(true);
-      }}>Modifier</Button> : null}
+      extra={canEdit && data ? <Space wrap>
+        <Button disabled={resetRisk.isPending} onClick={() => {
+          form.setFieldsValue({ mode: data.override?.mode ?? "AUTO", reason: "" });
+          setOpen(true);
+        }}>Modifier</Button>
+        <Button danger disabled={update.isPending || resetRisk.isPending} onClick={() => setResetOpen(true)}>
+          Remettre à zéro le risque
+        </Button>
+      </Space> : null}
     >
       {bookingMode.isLoading ? <Spin /> : bookingMode.isError ? (
         <Alert
@@ -139,19 +185,35 @@ export function ClientBookingModeCard({ clientId, canEdit }: { clientId: string;
           <Form.Item
             name="reason"
             label="Motif du changement"
-            rules={[{
-              validator: (_, value: string) => {
-                const length = value?.trim().length ?? 0;
-                return length >= 1 && length <= 1000
-                  ? Promise.resolve()
-                  : Promise.reject(new Error("Indiquez un motif de 1 à 1 000 caractères"));
-              },
-            }]}
+            rules={reasonRules}
           >
             <Input.TextArea rows={3} maxLength={1000} showCount placeholder="Expliquez la raison de ce choix" />
           </Form.Item>
         </Form>
         <Typography.Text type="secondary">Le mode actuel sera mis à jour après l’enregistrement.</Typography.Text>
+      </Modal>}
+
+      {canEdit && <Modal
+        title="Remettre à zéro le risque de réservation ?"
+        open={resetOpen}
+        okText="Confirmer la remise à zéro"
+        okButtonProps={{ danger: true, loading: resetRisk.isPending }}
+        cancelButtonProps={{ disabled: resetRisk.isPending }}
+        onOk={() => resetForm.submit()}
+        onCancel={() => { if (!resetRisk.isPending) { setResetOpen(false); resetForm.resetFields(); } }}
+        forceRender
+      >
+        <Typography.Paragraph>
+          Le compteur utilisé pour déterminer le mode de réservation sera remis à zéro et tout choix manuel sera retiré. Les réservations existantes et les statistiques du client ne seront pas modifiées.
+        </Typography.Paragraph>
+        <Form form={resetForm} layout="vertical" onFinish={(values) => resetRisk.mutate(values)}>
+          <Form.Item name="reason" label="Motif de la remise à zéro" rules={reasonRules}>
+            <Input.TextArea rows={3} maxLength={1000} showCount placeholder="Expliquez la raison de cette remise à zéro" />
+          </Form.Item>
+        </Form>
+        <Typography.Text type="secondary">
+          Le mode actuel peut rester « Paiement immédiat » si la politique globale l’impose.
+        </Typography.Text>
       </Modal>}
     </Card>
   );
