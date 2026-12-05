@@ -1,12 +1,12 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
-import {useNavigate, useLocation} from "react-router-dom";
+import {useNavigate, useLocation, useSearchParams} from "react-router-dom";
 import {OrderedListOutlined, ReloadOutlined, SaveOutlined} from "@ant-design/icons"
 import {DeleteButton, Edit, useForm} from "@refinedev/antd";
 import {ResidenceEditActionFields} from "@/pages/residences/components/edit-actions-fields";
 import {ResidenceDataFields} from "@/pages/residences/components/edit-read-only-fields";
 import {SeedResidenceRating} from "@/pages/residences/components/seed-residence-rating";
 import {useTranslate} from "@refinedev/core";
-import {Button, Col, Form, Row, Space} from "antd";
+import {Button, Col, Form, Row, Space, Tabs, type TabsProps} from "antd";
 import {RejectResidenceButton} from "@/pages/residences/rejection/reject-residence-button";
 import {LastRejectionAlert} from "@/pages/residences/rejection/last-rejection-alert";
 import type {LastRejection, RejectedResidence} from "@/pages/residence-rejection-reasons/types";
@@ -18,6 +18,8 @@ import {
     mapStayApiErrors,
     toStayFormValues,
 } from "@/pages/residences/stay/stay-residence.helpers";
+import {isAdminViewer} from "@/components/auth/is-admin-viewer";
+import {ResidenceCalendarTab} from "@/pages/residences/calendar/residence-calendar-tab";
 
 
 
@@ -71,11 +73,56 @@ export const EditResidence: React.FC = () => {
         if (stayInitialValues) form?.setFieldsValue({stay: stayInitialValues});
     }, [form, stayInitialValues]);
 
+    // Onglet « Calendrier » (disponibilités V2) : réservé à l'Admin, masqué sinon, même via ?tab=.
+    const isAdmin = isAdminViewer();
+    const residenceId = residencesData?.id != null ? String(residencesData.id) : undefined;
+    const [searchParams, setSearchParams] = useSearchParams();
+    const canViewCalendar = isAdmin && !!residenceId;
+    const activeTab = canViewCalendar && searchParams.get("tab") === "calendrier" ? "calendrier" : "informations";
+    const onTabChange = (key: string) =>
+        setSearchParams(
+            (prev) => {
+                const next = new URLSearchParams(prev);
+                if (key === "informations") next.delete("tab");
+                else next.set("tab", key);
+                return next;
+            },
+            {replace: true},
+        );
+
     const onFinish = (values: Record<string, any>) => {
         setStayGeneralErrors([]);
         // Historique : aucun champ séjour n'est envoyé (sinon l'API exige l'annonce complète).
         return formProps.onFinish?.(buildResidencePatch(values, isStay));
     };
+
+    const informations = (
+        <>
+            <Form {...formProps} onFinish={onFinish} layout="vertical" >
+                <Row gutter={[32, 32]} style={{ marginTop: 16,}}>
+                    <Col xs={24} md={24} lg={24} xl={16}>
+                        <ResidenceDataFields translate={translate} residencesData={residencesData} />
+                    </Col>
+                    <Col xs={24} md={24} lg={24} xl={8}>
+                        <ResidenceEditActionFields translate={translate} ownerId={extractRelationId(residencesData?.proprietaire)} statusValidation={statusValidation} />
+                    </Col>
+                </Row>
+                {isStay && (
+                    <StayResidenceSection residence={residencesData} generalErrors={stayGeneralErrors} />
+                )}
+            </Form>
+
+            <SeedResidenceRating residenceId={residencesData?.id} />
+        </>
+    );
+
+    const tabItems: TabsProps["items"] = [
+        // forceRender : le formulaire reste monté (Enregistrer) même en arrivant sur ?tab=calendrier.
+        {key: "informations", label: "Informations", children: informations, forceRender: true},
+        ...(canViewCalendar
+            ? [{key: "calendrier", label: "Calendrier", children: <ResidenceCalendarTab residenceId={residenceId as string} />}]
+            : []),
+    ];
 
     return (
         <Edit
@@ -121,21 +168,7 @@ export const EditResidence: React.FC = () => {
             }
         >
             <LastRejectionAlert statusValidation={statusValidation} lastRejection={lastRejection} />
-            <Form {...formProps} onFinish={onFinish} layout="vertical" >
-                <Row gutter={[32, 32]} style={{ marginTop: 32,}}>
-                    <Col xs={24} md={24} lg={24} xl={16}>
-                        <ResidenceDataFields translate={translate} residencesData={residencesData} />
-                    </Col>
-                    <Col xs={24} md={24} lg={24} xl={8}>
-                        <ResidenceEditActionFields translate={translate} ownerId={extractRelationId(residencesData?.proprietaire)} statusValidation={statusValidation} />
-                    </Col>
-                </Row>
-                {isStay && (
-                    <StayResidenceSection residence={residencesData} generalErrors={stayGeneralErrors} />
-                )}
-            </Form>
-
-            <SeedResidenceRating residenceId={residencesData?.id} />
+            <Tabs activeKey={activeTab} onChange={onTabChange} items={tabItems} />
         </Edit>
     );
 };
