@@ -136,6 +136,7 @@ import { LocationExportPage } from "@/pages/admin/location";
 import { FailureReasonList } from "@/pages/failure-reasons";
 import { ResidenceRejectionReasonList } from "@/pages/residence-rejection-reasons";
 import { ProDashboardBadgesPage } from "@/pages/admin/pro-dashboard-badges";
+import { ProWarningsAdminPage } from "@/pages/admin/warnings";
 import { AdminRoute } from "@/components/auth/admin-route";
 import { ResourceRoute } from "@/components/auth/resource-route";
 
@@ -384,6 +385,9 @@ export function AppRoutes() {
         {/* GET/PUT réservés au rôle Admin côté back. */}
         <Route path={"/admin/pro-dashboard-badges"} element={<AdminRoute />}>
           <Route index element={<ProDashboardBadgesPage />} />
+        </Route>
+        <Route path={"/admin/warnings"} element={<AdminRoute />}>
+          <Route index element={<ProWarningsAdminPage />} />
         </Route>
         <Route path={"/failure-reasons"} element={<AdminRoute />}>
           <Route index element={<FailureReasonList />} />

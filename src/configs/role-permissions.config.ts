@@ -39,6 +39,7 @@ export const rolePermissions: Record<string, RolePermission> = {
             "admin/reservation-failure-reasons",
             "admin/residence-rejection-reasons",
             "admin/pro-dashboard-badges",
+            "admin/warnings",
             "configs",
         ],
         defaultRedirect: "/demandes-visites",

@@ -1,0 +1,1 @@
+export { ProWarningsAdminPage } from "./list";

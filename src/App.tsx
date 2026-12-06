@@ -311,6 +311,14 @@ function App() {
                   },
                 },
                 {
+                  name: "admin/warnings",
+                  list: "/admin/warnings",
+                  meta: {
+                    icon: <NotificationOutlined />,
+                    label: "Avertissements",
+                  },
+                },
+                {
                   name: "admin/campaigns",
                   list: "/admin/campaigns",
                   create: "/admin/campaigns/create",
