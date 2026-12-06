@@ -147,6 +147,20 @@ describe("Autres corps wallet", () => {
     ).toMatchObject({ ownerId: OWNER, sourceId: RESERVATION, note: "Séjour terminé, reversement au pro", operator: "wave", refundDate: "2026-01-02T03:04:05.000Z" });
   });
 
+  it("credit disponible immédiatement : destination envoyée, sans date de reversement", () => {
+    const payload = buildCreditPayload(OWNER, {
+      ...formValues(),
+      destination: "AVAILABLE",
+      refundDate: new Date("2026-01-02T03:04:05Z"),
+    });
+    expect(payload.destination).toBe("AVAILABLE");
+    expect(payload.refundDate).toBeUndefined();
+  });
+
+  it("reversement refusé : on affiche la raison donnée par l'API", () => {
+    expect(getWalletErrorFeedback("funds-not-releasable").messageKey).toBeUndefined();
+  });
+
   it("transfer : fromOwnerId, toOwnerId, amount et motif obligatoire", () => {
     expect(buildTransferPayload(OWNER, { amount: 500, toOwnerId: ` ${RESERVATION}`, note: " motif ", currency: "XOF" })).toEqual({
       fromOwnerId: OWNER,
