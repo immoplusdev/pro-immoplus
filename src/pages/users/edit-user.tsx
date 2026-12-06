@@ -20,6 +20,7 @@ import { UserResidencesTab } from "./components/user-residences-tab";
 import { ClientStatisticsSection } from "@/components/admin/clients-statistiques/ClientStatisticsSection";
 import { CreateReservationButton } from "@/components/admin/reservation-creation/CreateReservationButton";
 import { ClientBookingModeCard } from "./components/client-booking-mode-card";
+import { UserWarningsTab } from "./components/user-warnings-tab";
 
 const localStorageProvider = getLocalStorageProvider();
 
@@ -69,9 +70,11 @@ export const EditUser: React.FC = () => {
       ? "localisation"
       : isPro && requestedTab === "residences"
         ? "residences"
-        : canViewClientStats && requestedTab === "statistiques"
-          ? "statistiques"
-          : "informations";
+        : isAdmin && isPro && requestedTab === "avertissements"
+          ? "avertissements"
+          : canViewClientStats && requestedTab === "statistiques"
+            ? "statistiques"
+            : "informations";
   const onTabChange = (key: string) =>
     setSearchParams(
       (prev) => {
@@ -116,6 +119,9 @@ export const EditUser: React.FC = () => {
       : []),
     ...(isAdmin
       ? [{ key: "localisation", label: "Localisation", children: <UserLocationTab userId={userId} /> }]
+      : []),
+    ...(isAdmin && isPro && userId
+      ? [{ key: "avertissements", label: "Avertissements", children: <UserWarningsTab userId={userId} /> }]
       : []),
   ];
 

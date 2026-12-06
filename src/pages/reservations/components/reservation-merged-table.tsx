@@ -1,10 +1,10 @@
 import { CrudFilter, useList, useTranslate } from "@refinedev/core";
 import { List } from "@refinedev/antd";
-import { Button, Divider, Pagination, Spin } from "antd";
+import { Button, Divider, Input, Pagination, Spin } from "antd";
 import { Link } from "react-router-dom";
-import { NotificationOutlined, QuestionCircleOutlined } from "@ant-design/icons";
+import { NotificationOutlined, QuestionCircleOutlined, SearchOutlined } from "@ant-design/icons";
 import { isAdminViewer } from "@/components/auth/is-admin-viewer";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ReservationCard } from "@/pages/reservations/components/reservation-card";
 import { ExportReservationsButton } from "@/pages/reservations/components/export-reservations-button";
 import { useReservationSocket } from "@/hooks/useReservationSocket";
@@ -37,18 +37,46 @@ export function ReservationMergedTable({
   const translate = useTranslate();
   const [currentPage, setCurrentPage] = useState(1);
 
+  // Recherche plein texte (filtre `q` → `_search`, comme les autres onglets via SearchInput).
+  // Même clé sessionStorage que SearchInput pour conserver la saisie au retour sur la page.
+  const searchStorageKey = "search_/reservations";
+  const [searchInput, setSearchInput] = useState<string>(
+    () => sessionStorage.getItem(searchStorageKey) ?? ""
+  );
+  const [search, setSearch] = useState<string>(searchInput.trim());
+
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      const value = searchInput.trim();
+      if (value) sessionStorage.setItem(searchStorageKey, value);
+      else sessionStorage.removeItem(searchStorageKey);
+      if (value !== search) {
+        setSearch(value);
+        setCurrentPage(1);
+      }
+    }, 500);
+    return () => clearTimeout(handle);
+  }, [searchInput, search]);
+
+  const searchFilters = useMemo<CrudFilter[]>(
+    () => (search ? [{ field: "q", operator: "eq", value: search }] : []),
+    [search]
+  );
+  const effectiveFiltersA = useMemo(() => [...filtersA, ...searchFilters], [filtersA, searchFilters]);
+  const effectiveFiltersB = useMemo(() => [...filtersB, ...searchFilters], [filtersB, searchFilters]);
+
   const { data: dataA, isLoading: loadingA, refetch: refetchA } = useList({
     resource: "reservations",
     pagination: { current: currentPage, pageSize: PAGE_SIZE },
     sorters: [{ field: orderByField, order: "desc" }],
-    filters: filtersA,
+    filters: effectiveFiltersA,
   });
 
   const { data: dataB, isLoading: loadingB, refetch: refetchB } = useList({
     resource: "reservations",
     pagination: { current: currentPage, pageSize: PAGE_SIZE },
     sorters: [{ field: orderByField, order: "desc" }],
-    filters: filtersB,
+    filters: effectiveFiltersB,
   });
 
   const loading = loadingA || loadingB;
@@ -94,11 +122,20 @@ export function ReservationMergedTable({
         </span>
       }
       headerButtons={[
+        <Input
+          key="search"
+          allowClear
+          placeholder={translate("common.write_something_here")}
+          prefix={<SearchOutlined />}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          style={{ width: 240 }}
+        />,
         // Création pour un client (téléphone / WhatsApp) : rôle Admin uniquement.
         ...(isAdminViewer() ? [<CreateReservationButton key="create" type="primary" />] : []),
         <ExportReservationsButton
-          filters={filtersA}
-          filtersB={filtersB}
+          filters={effectiveFiltersA}
+          filtersB={effectiveFiltersB}
           filenamePrefix="reservations_toutes"
         />,
         <Divider type="vertical" style={{ height: 24, margin: "0 4px" }} />,
@@ -155,7 +192,7 @@ export function ReservationMergedTable({
                 fontSize: 14,
               }}
             >
-              Aucune réservation
+              {search ? `Aucune réservation ne correspond à « ${search} »` : "Aucune réservation"}
             </div>
           )}
         </div>
