@@ -887,6 +887,7 @@
       "releaseAmount": "Montant à reverser",
       "transferAmount": "Montant à transférer",
       "toOwnerId": "ID du pro destinataire",
+      "destination": "Solde à créditer",
       "reason": "Motif"
     },
     "validation": {
@@ -942,8 +943,13 @@
       "toOwnerId": "ID du pro destinataire",
       "reason": "Motif de l'opération (conservé dans le journal)"
     },
+    "destinations": {
+      "pending": "Solde bloqué (libéré à la date de reversement)",
+      "available": "Disponible immédiatement"
+    },
     "hints": {
-      "releaseFundsSource": "Pour un séjour (source RESERVATION) : ID de la réservation et montant exact bloqué pour ce séjour, au moins 24 h après le checkout."
+      "releaseFundsSource": "Pour un séjour (source RESERVATION) : ID de la réservation. Reversement total ou partiel, à tout moment, dans la limite du montant encore bloqué et si le client n'a pas été remboursé.",
+      "creditDestination": "« Disponible immédiatement » ajoute de l'argent au pro (geste commercial, régularisation). Pour verser les fonds déjà bloqués d'un séjour, utilisez « Reverser des fonds »."
     },
     "tags": {
       "active": "Actif",
@@ -963,8 +969,7 @@
     "errors": {
       "idempotencyKeyRequired": "Erreur technique : la requête n'a pas pu être sécurisée. Rechargez la page puis réessayez ; si le problème persiste, contactez l'équipe technique.",
       "idempotencyKeyReused": "Cette opération a déjà été tentée avec un contenu différent. Vérifiez les informations puis confirmez à nouveau.",
-      "operationInProgress": "Cette opération est déjà en cours de traitement. Le solde est actualisé : vérifiez-le avant de relancer.",
-      "reservationFundsNotReleasable": "Fonds non reversables : le montant doit correspondre exactement au montant bloqué pour ce séjour, et le séjour doit être terminé depuis au moins 24 h, sans annulation ni remboursement."
+      "operationInProgress": "Cette opération est déjà en cours de traitement. Le solde est actualisé : vérifiez-le avant de relancer."
     },
     "sections": {
       "walletCredit": "Crediter le portefeuille",

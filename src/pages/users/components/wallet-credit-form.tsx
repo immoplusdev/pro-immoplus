@@ -31,6 +31,7 @@ export const WalletCreditForm: React.FC<WalletCreditFormProps> = ({
   onSuccess,
 }) => {
   const [form] = Form.useForm();
+  const destination = Form.useWatch("destination", form);
   const { id: userId } = useParams<{ id: string }>();
   const { run, isSubmitting } = useWalletAdminOperation<ReturnType<typeof buildCreditPayload>>({
     operation: "credit",
@@ -207,16 +208,34 @@ export const WalletCreditForm: React.FC<WalletCreditFormProps> = ({
               </Form.Item>
 
               <Form.Item
-                label={translate("wallet.fields.refundDate")}
-                name="refundDate"
+                label={translate("wallet.fields.destination")}
+                name="destination"
+                initialValue="PENDING"
+                extra={translate("wallet.hints.creditDestination")}
               >
-                <DatePicker
-                  showTime
-                  placeholder={translate("wallet.placeholders.refundDate")}
-                  style={{ width: "100%" }}
-                  size="large"
-                />
+                <Select size="large">
+                  <Option value="PENDING">
+                    {translate("wallet.destinations.pending")}
+                  </Option>
+                  <Option value="AVAILABLE">
+                    {translate("wallet.destinations.available")}
+                  </Option>
+                </Select>
               </Form.Item>
+
+              {destination !== "AVAILABLE" && (
+                <Form.Item
+                  label={translate("wallet.fields.refundDate")}
+                  name="refundDate"
+                >
+                  <DatePicker
+                    showTime
+                    placeholder={translate("wallet.placeholders.refundDate")}
+                    style={{ width: "100%" }}
+                    size="large"
+                  />
+                </Form.Item>
+              )}
 
               <Form.Item>
                 <Button

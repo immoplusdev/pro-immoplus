@@ -7,6 +7,9 @@ export type WalletAdminOperation = "credit" | "debit" | "release-funds" | "trans
 export const WALLET_NOTE_MAX_LENGTH = 1000;
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Solde crédité : bloqué jusqu'à la date de reversement, ou immédiatement disponible. */
+export type WalletCreditDestination = "PENDING" | "AVAILABLE";
+
 /** Champs du formulaire, tels que renvoyés par antd. */
 export interface WalletOperationFormValues {
   amount: number;
@@ -17,6 +20,7 @@ export interface WalletOperationFormValues {
   note?: string;
   refundDate?: { toISOString(): string } | null;
   toOwnerId?: string;
+  destination?: WalletCreditDestination;
 }
 
 export interface WalletSourcedPayload {
@@ -31,9 +35,12 @@ export interface WalletSourcedPayload {
 export interface WalletCreditPayload extends WalletSourcedPayload {
   operator?: string;
   refundDate?: string;
+  destination?: WalletCreditDestination;
 }
 
-export type WalletDebitPayload = WalletCreditPayload;
+export interface WalletDebitPayload extends WalletSourcedPayload {
+  operator?: string;
+}
 export type WalletReleaseFundsPayload = WalletSourcedPayload;
 
 export interface WalletTransferPayload {
@@ -64,7 +71,9 @@ export const buildCreditPayload = (
 ): WalletCreditPayload => ({
   ...buildSourcedPayload(ownerId, values),
   operator: values.operator,
-  refundDate: values.refundDate?.toISOString(),
+  destination: values.destination,
+  // Sans objet pour un crédit immédiatement disponible.
+  refundDate: values.destination === "AVAILABLE" ? undefined : values.refundDate?.toISOString(),
 });
 
 export const buildDebitPayload = (
@@ -121,12 +130,9 @@ export const getWalletErrorFeedback = (kind: IdempotencyErrorKind): WalletErrorF
       return { level: "warning", messageKey: "wallet.errors.idempotencyKeyReused", refresh: false };
     case "in-progress":
       return { level: "info", messageKey: "wallet.errors.operationInProgress", refresh: true };
+    // L'API donne la raison exacte (rien de bloqué, montant trop élevé, client remboursé…).
     case "funds-not-releasable":
-      return {
-        level: "error",
-        messageKey: "wallet.errors.reservationFundsNotReleasable",
-        refresh: false,
-      };
+      return { level: "error", refresh: true };
     default:
       return { level: "error", refresh: false };
   }
