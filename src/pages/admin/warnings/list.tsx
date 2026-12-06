@@ -21,7 +21,7 @@ export function ProWarningsAdminPage() {
     const needle = search.trim().toLowerCase();
     return (query.data ?? []).filter((warning) => {
       if (proId && warning.proId !== proId) return false;
-      return !needle || [warning.proFirstName, warning.proLastName, warning.proEmail, warning.proPhoneNumber, warning.reason, warning.residenceName].some((value) => value?.toLowerCase().includes(needle));
+      return !needle || [warning.proFirstName, warning.proLastName, warning.proEmail, warning.proPhoneNumber, warning.reason, warning.resolutionAdvice, warning.residenceName].some((value) => value?.toLowerCase().includes(needle));
     });
   }, [query.data, search, proId]);
 
@@ -39,6 +39,8 @@ export function ProWarningsAdminPage() {
       ),
     },
     { title: "Motif", dataIndex: "reason", key: "reason" },
+    { title: "À faire", dataIndex: "resolutionAdvice", key: "resolutionAdvice", render: (value: string | null) => value || "—" },
+    { title: "Score", key: "pointsDeduction", width: 150, render: (_: unknown, row: ProManualWarning) => row.pointsDeduction ? <Text type="danger">{row.pointsBefore} → {row.pointsAfter} (−{row.pointsDeduction})</Text> : "Aucun retrait" },
     { title: "Résidence", dataIndex: "residenceName", key: "residenceName", render: (name: string | null) => name || "Tout le compte" },
     { title: "Créé le", dataIndex: "createdAt", key: "createdAt", width: 160, render: (date: string) => dayjs(date).format("DD/MM/YYYY HH:mm") },
     { title: "Statut", dataIndex: "status", key: "status", width: 120, render: (value: WarningStatus) => <Tag color={value === "ACTIVE" ? "orange" : "default"}>{value === "ACTIVE" ? "Actif" : "Levé"}</Tag> },

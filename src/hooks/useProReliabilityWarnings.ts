@@ -10,6 +10,10 @@ export interface ProManualWarning {
   residenceId: string | null;
   residenceName: string | null;
   reason: string;
+  resolutionAdvice?: string | null;
+  pointsDeduction?: number;
+  pointsBefore?: number | null;
+  pointsAfter?: number | null;
   status: WarningStatus;
   createdAt: string;
   resolvedAt?: string | null;
@@ -21,6 +25,14 @@ export interface ProManualWarning {
 
 export interface ProReliabilityWarningsView {
   manualWarnings: ProManualWarning[];
+  points: number;
+  maxPoints: number;
+}
+
+export interface CreateProReliabilityWarningInput {
+  reason: string;
+  resolutionAdvice: string;
+  pointsDeduction: number;
 }
 
 const BASE = `${API_URL}/admin/pro-reliability`;
@@ -53,10 +65,14 @@ export function useAllProReliabilityWarnings(status?: WarningStatus) {
 export function useCreateProReliabilityWarning(proId: string) {
   const queryClient = useQueryClient();
   return useMutation(
-    async (reason: string) => {
+    async (input: CreateProReliabilityWarningInput) => {
       const res = await axiosInstance.post<{ data: ProManualWarning }>(
         `${BASE}/pros/${encodeURIComponent(proId)}/warnings`,
-        { reason: reason.trim() }
+        {
+          reason: input.reason.trim(),
+          resolutionAdvice: input.resolutionAdvice.trim(),
+          pointsDeduction: input.pointsDeduction,
+        }
       );
       return res.data.data;
     },
