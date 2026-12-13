@@ -18,6 +18,9 @@ type ResidenceOption = { id: string; nom?: string | null; ville?: { nom?: string
 type ResidenceEligibility = { residenceId: string; stay: { checkIn: string; checkOut: string; guests: number }; checks: { validated: boolean; active: boolean; capacity: boolean; hostEligible: boolean; stayAvailable: boolean }; blockers: string[] };
 
 const relationName = (value: ResidenceOption["ville"]) => typeof value === "object" && value ? value.nom : typeof value === "string" ? value : null;
+const isValidatedAndActive = (residence: ResidenceOption) =>
+  residence.statusValidation?.toLowerCase() === "valide" &&
+  (residence.residenceDisponible === true || Number(residence.residenceDisponible) === 1);
 
 function apiErrorText(error: unknown, fallback: string) {
   if (!axios.isAxiosError(error)) return fallback;
@@ -37,16 +40,19 @@ export function ReverseSearchV2AdminPage() {
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [editing, setEditing] = useState<Candidate>();
   const [manualInclude, setManualInclude] = useState(false);
+  const [testPrepareOpen, setTestPrepareOpen] = useState(false);
+  const [testPrepareResult, setTestPrepareResult] = useState<Record<string, unknown>>();
   const [residenceSearch, setResidenceSearch] = useState("");
   const [selectedResidenceIds, setSelectedResidenceIds] = useState<string[]>([]);
   const [eligibilityByResidence, setEligibilityByResidence] = useState<Record<string, ResidenceEligibility | null>>({});
   const [loadingEligibility, setLoadingEligibility] = useState(false);
   const [form] = Form.useForm();
+  const [testPrepareForm] = Form.useForm();
   const residenceSearchQuery = useList<ResidenceOption>({
     resource: "residences",
     pagination: { current: 1, pageSize: 20 },
     filters: [{ field: "q", operator: "contains", value: residenceSearch.trim() }],
-    queryOptions: { enabled: manualInclude && residenceSearch.trim().length >= 2, keepPreviousData: true },
+    queryOptions: { enabled: (manualInclude || testPrepareOpen) && residenceSearch.trim().length >= 2, keepPreviousData: true },
   });
 
   const loadSessions = useCallback(async () => {
@@ -88,6 +94,36 @@ export function ReverseSearchV2AdminPage() {
     setSelectedResidenceIds([]);
     setEligibilityByResidence({});
     form.setFieldsValue({ decision: "INCLUDE", priority: 0, availableFromAt: null, residenceIds: [], forceHostEligibility: false, forceAvailability: false });
+  };
+
+  const openTestPreparation = () => {
+    setTestPrepareResult(undefined);
+    setResidenceSearch("");
+    testPrepareForm.resetFields();
+    testPrepareForm.setFieldsValue({ guests: 1, reason: "Préparation d'un scénario de test mobile" });
+    setTestPrepareOpen(true);
+  };
+
+  const prepareMobileTest = async () => {
+    try {
+      const values = await testPrepareForm.validateFields();
+      const response = await axiosInstance.post<Envelope<Record<string, unknown>>>(
+        `${BASE}/test-residences/prepare`,
+        {
+          residenceIds: values.residenceIds,
+          checkIn: values.stayRange[0].format("YYYY-MM-DD"),
+          checkOut: values.stayRange[1].format("YYYY-MM-DD"),
+          guests: values.guests,
+          reason: values.reason,
+        },
+        { idempotencyKey: crypto.randomUUID() },
+      );
+      setTestPrepareResult(response.data.data);
+      message.success("Résidences préparées. Copiez les critères dans le scénario mobile.");
+    } catch (error) {
+      if (error && typeof error === "object" && "errorFields" in error) return;
+      message.error(apiErrorText(error, "Impossible de préparer les résidences de test."));
+    }
   };
 
   const inspectResidences = async (ids: string[]) => {
@@ -163,7 +199,7 @@ export function ReverseSearchV2AdminPage() {
   ];
 
   return <div style={{ padding: 24 }}>
-    <Space align="center" style={{ width: "100%", justifyContent: "space-between", marginBottom: 20 }}><div><Title level={3} style={{ margin: 0 }}>Reverse Search V2</Title><Text type="secondary">Sessions et contrôle des résidences proposées dans les prochaines vagues.</Text></div><Button onClick={() => void loadSessions()}>Actualiser</Button></Space>
+    <Space align="center" style={{ width: "100%", justifyContent: "space-between", marginBottom: 20 }}><div><Title level={3} style={{ margin: 0 }}>Reverse Search V2</Title><Text type="secondary">Sessions et contrôle des résidences proposées dans les prochaines vagues.</Text></div><Space><Button onClick={openTestPreparation}>Préparer un test mobile</Button><Button onClick={() => void loadSessions()}>Actualiser</Button></Space></Space>
     <Alert type="info" showIcon style={{ marginBottom: 16 }} message="Les décisions ne modifient pas les vagues déjà créées. Chaque modification exige un motif et est journalisée." />
     <Card title="Sessions récentes" style={{ marginBottom: 20 }}>
       <Table rowKey="sessionId" loading={busy} dataSource={sessions} size="small" pagination={{ pageSize: 10 }} scroll={{ x: 760 }} columns={[
@@ -185,7 +221,7 @@ export function ReverseSearchV2AdminPage() {
             loading={residenceSearchQuery.isFetching}
             placeholder="Rechercher dans toutes les résidences (2 caractères minimum)"
             notFoundContent={residenceSearch.trim().length < 2 ? "Saisissez au moins 2 caractères" : residenceSearchQuery.isFetching ? "Recherche…" : residenceSearchQuery.isError ? "Recherche impossible" : "Aucune résidence trouvée"}
-            options={(residenceSearchQuery.data?.data ?? []).map((residence) => {
+            options={(residenceSearchQuery.data?.data ?? []).filter(isValidatedAndActive).map((residence) => {
               const place = [relationName(residence.ville), relationName(residence.commune)].filter(Boolean).join(" · ");
               return { value: residence.id, label: `${residence.nom || "Sans nom"}${place ? ` · ${place}` : ""} · ${residence.id}` };
             })}
@@ -219,6 +255,33 @@ export function ReverseSearchV2AdminPage() {
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") === "INCLUDE" ? <Form.Item name="priority" label="Priorité (0 à 10000)"><InputNumber min={0} max={10000} precision={0} style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
         <Form.Item name="reason" label="Motif obligatoire" rules={[{ required: true, min: 3, max: 500, message: "Le motif doit contenir entre 3 et 500 caractères." }]}><Input.TextArea rows={3} maxLength={500} showCount /></Form.Item>
       </Form>
+    </Modal>
+    <Modal
+      title="Préparer des résidences réelles pour le mobile"
+      open={testPrepareOpen}
+      onCancel={() => { setTestPrepareOpen(false); setTestPrepareResult(undefined); }}
+      okText={testPrepareResult ? "Terminé" : "Préparer et générer les critères"}
+      cancelText={testPrepareResult ? "Fermer" : "Annuler"}
+      onOk={testPrepareResult ? () => { setTestPrepareOpen(false); setTestPrepareResult(undefined); } : () => void prepareMobileTest()}
+      destroyOnClose
+      width={720}
+    >
+      {testPrepareResult ? <>
+        <Alert type="success" showIcon style={{ marginBottom: 12 }} message="Les hôtes et nuits sélectionnés sont préparés. Aucune session n’a été créée." description="Copiez cet objet criteria dans PATCH /sessions/{sessionId}/criteria après avoir créé une session mobile invitée." />
+        <Input.TextArea readOnly rows={12} value={JSON.stringify(testPrepareResult, null, 2)} />
+        <Button style={{ marginTop: 8 }} onClick={() => { const criteria = testPrepareResult.criteria; void navigator.clipboard.writeText(JSON.stringify(criteria, null, 2)); message.success("Critères copiés."); }}>Copier uniquement criteria</Button>
+      </> : <>
+        <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="Cette opération modifie les données dev réelles." description="L’admission V2 est globale à l’hôte et reste active jusqu’à révocation manuelle. Les nuits choisies seront confirmées jusqu’à expiration après le séjour. Les nuits occupées ou avec réservation ne seront pas forcées." />
+        <Form form={testPrepareForm} layout="vertical">
+          <Form.Item name="residenceIds" label="Résidences à préparer (même commune et proches de moins de 5 km)" rules={[{ required: true, type: "array", min: 1, max: 20 }]}>
+            <Select mode="multiple" showSearch filterOption={false} onSearch={setResidenceSearch} loading={residenceSearchQuery.isFetching} placeholder="Rechercher les résidences validées (2 caractères minimum)" notFoundContent={residenceSearch.trim().length < 2 ? "Saisissez au moins 2 caractères" : residenceSearchQuery.isFetching ? "Recherche…" : "Aucune résidence validée trouvée"} options={(residenceSearchQuery.data?.data ?? []).filter(isValidatedAndActive).map((residence) => ({ value: residence.id, label: `${residence.nom || "Sans nom"} · ${relationName(residence.commune) || relationName(residence.ville) || ""} · ${residence.id}` }))} />
+          </Form.Item>
+          <Form.Item name="stayRange" label="Dates du séjour de test" rules={[{ required: true, message: "Choisissez les dates du séjour." }]}><DatePicker.RangePicker style={{ width: "100%" }} disabledDate={(date) => date.isBefore(dayjs(), "day")} /></Form.Item>
+          <Form.Item name="guests" label="Voyageurs (par défaut : 1)" rules={[{ required: true, type: "number", min: 1, max: 20 }]}><InputNumber min={1} max={20} precision={0} style={{ width: "100%" }} /></Form.Item>
+          <Form.Item name="reason" label="Motif obligatoire" rules={[{ required: true, min: 3, max: 500 }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
+          <Form.Item name="confirmRealChanges" valuePropName="checked" rules={[{ validator: (_, value) => value ? Promise.resolve() : Promise.reject(new Error("Confirmez que vous comprenez les changements sur les données dev réelles.")) }]}><Checkbox>Je confirme la préparation réelle des hôtes et disponibilités sur l’environnement dev.</Checkbox></Form.Item>
+        </Form>
+      </>}
     </Modal>
   </div>;
 }
