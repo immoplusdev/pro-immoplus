@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
 import axios from "axios";
+import { useList } from "@refinedev/core";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { API_URL } from "@/configs/app.config";
@@ -13,6 +14,9 @@ type Session = { sessionId: string; status: string; customerId: string | null; g
 type Candidate = { listingId: string; position: number; title?: string; score?: number; control: null | { decision: string; targetWave?: number | null; availableFromAt?: string | null; priority?: number; reason: string } };
 type CandidateResponse = { sessionId: string; seriesId: string; nextWaveNumber: number; waveSize: number; candidates: Candidate[] };
 type Envelope<T> = { data: T };
+type ResidenceOption = { id: string; nom?: string | null; ville?: { nom?: string | null } | string | null; commune?: { nom?: string | null } | string | null; statusValidation?: string | null; residenceDisponible?: boolean | number | null };
+
+const relationName = (value: ResidenceOption["ville"]) => typeof value === "object" && value ? value.nom : typeof value === "string" ? value : null;
 
 function apiErrorText(error: unknown, fallback: string) {
   if (!axios.isAxiosError(error)) return fallback;
@@ -32,7 +36,14 @@ export function ReverseSearchV2AdminPage() {
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [editing, setEditing] = useState<Candidate>();
   const [manualInclude, setManualInclude] = useState(false);
+  const [residenceSearch, setResidenceSearch] = useState("");
   const [form] = Form.useForm();
+  const residenceSearchQuery = useList<ResidenceOption>({
+    resource: "residences",
+    pagination: { current: 1, pageSize: 20 },
+    filters: [{ field: "q", operator: "contains", value: residenceSearch.trim() }],
+    queryOptions: { enabled: manualInclude && residenceSearch.trim().length >= 2, keepPreviousData: true },
+  });
 
   const loadSessions = useCallback(async () => {
     setBusy(true);
@@ -69,7 +80,8 @@ export function ReverseSearchV2AdminPage() {
     setManualInclude(true);
     setEditing({ listingId: "", position: 0, control: null });
     form.resetFields();
-    form.setFieldsValue({ decision: "INCLUDE", priority: 0, availableFromAt: null });
+    setResidenceSearch("");
+    form.setFieldsValue({ decision: "INCLUDE", priority: 0, availableFromAt: null, residenceIds: [] });
   };
 
   const submitControl = async () => {
@@ -78,8 +90,32 @@ export function ReverseSearchV2AdminPage() {
       const values = await form.validateFields();
       const { residenceId, ...rest } = values;
       const body = { ...rest, availableFromAt: values.availableFromAt ? values.availableFromAt.toISOString() : null };
-      await axiosInstance.patch(`${BASE}/sessions/${encodeURIComponent(selected)}/candidates/${encodeURIComponent(residenceId || editing.listingId)}`, body, { idempotencyKey: crypto.randomUUID() });
-      message.success("Contrôle enregistré.");
+      if (manualInclude) {
+        const residenceIds: string[] = values.residenceIds;
+        const failed: { id: string; error: unknown }[] = [];
+        let succeeded = 0;
+        for (const id of residenceIds) {
+          try {
+            await axiosInstance.patch(
+              `${BASE}/sessions/${encodeURIComponent(selected)}/candidates/${encodeURIComponent(id)}`,
+              { decision: "INCLUDE", reason: values.reason, priority: values.priority ?? 0, availableFromAt: values.availableFromAt ? values.availableFromAt.toISOString() : null },
+              { idempotencyKey: crypto.randomUUID() },
+            );
+            succeeded += 1;
+          } catch (error) { failed.push({ id, error }); }
+        }
+        if (succeeded) message.success(`${succeeded} résidence(s) ajoutée(s) à la prochaine vague.`);
+        if (failed.length) message.error(`${failed.length} résidence(s) refusée(s) : ${failed.map((item) => `${item.id} (${apiErrorText(item.error, "erreur API")})`).join(" ; ")}`);
+        if (succeeded === 0) return;
+        if (failed.length) {
+          form.setFieldValue("residenceIds", failed.map((item) => item.id));
+          await loadCandidates(selected);
+          return;
+        }
+      } else {
+        await axiosInstance.patch(`${BASE}/sessions/${encodeURIComponent(selected)}/candidates/${encodeURIComponent(residenceId || editing.listingId)}`, body, { idempotencyKey: crypto.randomUUID() });
+        message.success("Contrôle enregistré.");
+      }
       setEditing(undefined);
       setManualInclude(false);
       await loadCandidates(selected);
@@ -111,7 +147,21 @@ export function ReverseSearchV2AdminPage() {
     </Card>}
     <Modal title={manualInclude ? "Ajouter une résidence à la prochaine vague" : "Contrôler cette résidence"} open={!!editing} onCancel={() => { setEditing(undefined); setManualInclude(false); }} onOk={() => void submitControl()} okText="Enregistrer" destroyOnClose>
       <Form form={form} layout="vertical">
-        {manualInclude ? <Form.Item name="residenceId" label="Identifiant de la résidence" rules={[{ required: true, whitespace: true, message: "Saisissez l’identifiant de la résidence." }]}><Input placeholder="UUID de la résidence" /></Form.Item> : null}
+        {manualInclude ? <Form.Item name="residenceIds" label="Résidences à ajouter" rules={[{ required: true, type: "array", min: 1, message: "Sélectionnez au moins une résidence." }]}>
+          <Select
+            mode="multiple"
+            showSearch
+            filterOption={false}
+            onSearch={setResidenceSearch}
+            loading={residenceSearchQuery.isFetching}
+            placeholder="Rechercher par nom de résidence (2 caractères minimum)"
+            notFoundContent={residenceSearch.trim().length < 2 ? "Saisissez au moins 2 caractères" : residenceSearchQuery.isFetching ? "Recherche…" : residenceSearchQuery.isError ? "Recherche impossible" : "Aucune résidence trouvée"}
+            options={(residenceSearchQuery.data?.data ?? []).map((residence) => {
+              const place = [relationName(residence.ville), relationName(residence.commune)].filter(Boolean).join(" · ");
+              return { value: residence.id, label: `${residence.nom || "Sans nom"}${place ? ` · ${place}` : ""} · ${residence.id}` };
+            })}
+          />
+        </Form.Item> : null}
         {manualInclude ? <><Form.Item name="decision" hidden><Input /></Form.Item><Text type="secondary">Décision : inclusion dans la prochaine vague. L’API vérifiera l’admissibilité et la disponibilité de la résidence.</Text></> : <Form.Item name="decision" label="Décision" rules={[{ required: true }]}><Select options={[{ value: "INCLUDE", label: "Inclure dans la prochaine vague" }, { value: "DEFER", label: "Reporter à une vague ultérieure" }, { value: "EXCLUDE", label: "Exclure de cette série" }]} /></Form.Item>}
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") === "DEFER" ? <Form.Item name="targetWave" label="Vague cible"><InputNumber min={candidates?.nextWaveNumber ?? 1} precision={0} style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") !== "EXCLUDE" ? <Form.Item name="availableFromAt" label="Disponible à partir du (facultatif)"><DatePicker showTime style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
