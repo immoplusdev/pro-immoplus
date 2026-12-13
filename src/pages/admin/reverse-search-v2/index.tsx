@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
+import axios from "axios";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { API_URL } from "@/configs/app.config";
@@ -13,6 +14,16 @@ type Candidate = { listingId: string; position: number; title?: string; score?: 
 type CandidateResponse = { sessionId: string; seriesId: string; nextWaveNumber: number; waveSize: number; candidates: Candidate[] };
 type Envelope<T> = { data: T };
 
+function apiErrorText(error: unknown, fallback: string) {
+  if (!axios.isAxiosError(error)) return fallback;
+  const raw = error.response?.data as { message?: string | string[]; code?: string; error?: string | { code?: string; message?: string | string[]; details?: unknown } } | undefined;
+  const nested = raw?.error;
+  const body = nested && typeof nested === "object" ? nested : raw;
+  const detail = Array.isArray(body?.message) ? body?.message.join(" · ") : body?.message;
+  const status = error.response?.status ? `HTTP ${error.response.status}` : undefined;
+  return [status, body?.code, detail || (typeof nested === "string" ? nested : undefined) || error.message].filter(Boolean).join(" — ") || fallback;
+}
+
 export function ReverseSearchV2AdminPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [busy, setBusy] = useState(false);
@@ -20,6 +31,7 @@ export function ReverseSearchV2AdminPage() {
   const [candidates, setCandidates] = useState<CandidateResponse>();
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [editing, setEditing] = useState<Candidate>();
+  const [manualInclude, setManualInclude] = useState(false);
   const [form] = Form.useForm();
 
   const loadSessions = useCallback(async () => {
@@ -38,31 +50,42 @@ export function ReverseSearchV2AdminPage() {
     try {
       const { data } = await axiosInstance.get<Envelope<CandidateResponse>>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/candidates`);
       setCandidates(data.data);
-    } catch {
+    } catch (error) {
       setCandidates(undefined);
-      message.error("Impossible de charger les candidates de cette session.");
+      message.error(apiErrorText(error, "Impossible de charger les candidates de cette session."));
     } finally { setLoadingCandidates(false); }
   }, []);
 
   useEffect(() => { void loadSessions(); }, [loadSessions]);
 
   const openControl = (candidate: Candidate, decision: "INCLUDE" | "EXCLUDE" | "DEFER") => {
+    setManualInclude(false);
     setEditing(candidate);
-    form.setFieldsValue({ decision, reason: candidate.control?.reason, priority: candidate.control?.priority ?? 0, targetWave: candidate.control?.targetWave ?? (candidates?.nextWaveNumber ?? 1) + 1, availableFromAt: candidate.control?.availableFromAt ? dayjs(candidate.control.availableFromAt) : null });
+    form.resetFields();
+    form.setFieldsValue({ residenceId: candidate.listingId, decision, reason: candidate.control?.reason, priority: candidate.control?.priority ?? 0, targetWave: candidate.control?.targetWave ?? (candidates?.nextWaveNumber ?? 1) + 1, availableFromAt: candidate.control?.availableFromAt ? dayjs(candidate.control.availableFromAt) : null });
+  };
+
+  const openManualInclude = () => {
+    setManualInclude(true);
+    setEditing({ listingId: "", position: 0, control: null });
+    form.resetFields();
+    form.setFieldsValue({ decision: "INCLUDE", priority: 0, availableFromAt: null });
   };
 
   const submitControl = async () => {
     if (!selected || !editing) return;
     try {
       const values = await form.validateFields();
-      const body = { ...values, availableFromAt: values.availableFromAt ? values.availableFromAt.toISOString() : null };
-      await axiosInstance.patch(`${BASE}/sessions/${encodeURIComponent(selected)}/candidates/${encodeURIComponent(editing.listingId)}`, body, { idempotencyKey: crypto.randomUUID() });
+      const { residenceId, ...rest } = values;
+      const body = { ...rest, availableFromAt: values.availableFromAt ? values.availableFromAt.toISOString() : null };
+      await axiosInstance.patch(`${BASE}/sessions/${encodeURIComponent(selected)}/candidates/${encodeURIComponent(residenceId || editing.listingId)}`, body, { idempotencyKey: crypto.randomUUID() });
       message.success("Contrôle enregistré.");
       setEditing(undefined);
+      setManualInclude(false);
       await loadCandidates(selected);
     } catch (error) {
       if (error && typeof error === "object" && "errorFields" in error) return;
-      message.error("La décision n’a pas pu être enregistrée. Vérifiez votre permission et réessayez.");
+      message.error(apiErrorText(error, "La décision n’a pas pu être enregistrée."));
     }
   };
 
@@ -83,12 +106,13 @@ export function ReverseSearchV2AdminPage() {
         { title: "Session", dataIndex: "sessionId", ellipsis: true }, { title: "Statut", dataIndex: "status", width: 130 }, { title: "Série", dataIndex: "seriesId", ellipsis: true }, { title: "Vagues", dataIndex: "wavesCount", width: 80 }, { title: "Paiements", dataIndex: "paymentsCount", width: 100 }, { title: "Créée le", dataIndex: "createdAt", width: 160, render: (value: string) => value ? dayjs(value).format("DD/MM/YYYY HH:mm") : "—" }, { title: "", width: 130, render: (_: unknown, row: Session) => <Button type={selected === row.sessionId ? "primary" : "default"} size="small" onClick={() => void loadCandidates(row.sessionId)}>Voir candidates</Button> },
       ]} />
     </Card>
-    {selected && <Card title={`Candidates · ${selected}`} extra={candidates && <Text type="secondary">Prochaine vague : {candidates.nextWaveNumber} · Taille : {candidates.waveSize}</Text>}>
-      {loadingCandidates ? <Spin /> : candidates ? <Table rowKey="listingId" dataSource={candidates.candidates} columns={columns} size="small" pagination={{ pageSize: 10 }} scroll={{ x: 900 }} /> : <Text type="secondary">Aucune candidate à afficher.</Text>}
+    {selected && <Card title={`Candidates · ${selected}`} extra={<Space><Button onClick={openManualInclude}>Ajouter par identifiant</Button>{candidates && <Text type="secondary">Prochaine vague : {candidates.nextWaveNumber} · Taille : {candidates.waveSize}</Text>}</Space>}>
+      {loadingCandidates ? <Spin /> : candidates ? <Table rowKey="listingId" dataSource={candidates.candidates} columns={columns} size="small" pagination={{ pageSize: 10 }} scroll={{ x: 900 }} locale={{ emptyText: "Aucune candidate automatiquement éligible. Vous pouvez ajouter une résidence par identifiant." }} /> : <Text type="secondary">L’aperçu n’a pas pu être chargé. L’erreur API affichée indique maintenant la cause.</Text>}
     </Card>}
-    <Modal title="Contrôler cette résidence" open={!!editing} onCancel={() => setEditing(undefined)} onOk={() => void submitControl()} okText="Enregistrer" destroyOnClose>
+    <Modal title={manualInclude ? "Ajouter une résidence à la prochaine vague" : "Contrôler cette résidence"} open={!!editing} onCancel={() => { setEditing(undefined); setManualInclude(false); }} onOk={() => void submitControl()} okText="Enregistrer" destroyOnClose>
       <Form form={form} layout="vertical">
-        <Form.Item name="decision" label="Décision" rules={[{ required: true }]}><Select options={[{ value: "INCLUDE", label: "Inclure dans la prochaine vague" }, { value: "DEFER", label: "Reporter à une vague ultérieure" }, { value: "EXCLUDE", label: "Exclure de cette série" }]} /></Form.Item>
+        {manualInclude ? <Form.Item name="residenceId" label="Identifiant de la résidence" rules={[{ required: true, whitespace: true, message: "Saisissez l’identifiant de la résidence." }]}><Input placeholder="UUID de la résidence" /></Form.Item> : null}
+        {manualInclude ? <><Form.Item name="decision" hidden><Input /></Form.Item><Text type="secondary">Décision : inclusion dans la prochaine vague. L’API vérifiera l’admissibilité et la disponibilité de la résidence.</Text></> : <Form.Item name="decision" label="Décision" rules={[{ required: true }]}><Select options={[{ value: "INCLUDE", label: "Inclure dans la prochaine vague" }, { value: "DEFER", label: "Reporter à une vague ultérieure" }, { value: "EXCLUDE", label: "Exclure de cette série" }]} /></Form.Item>}
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") === "DEFER" ? <Form.Item name="targetWave" label="Vague cible"><InputNumber min={candidates?.nextWaveNumber ?? 1} precision={0} style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") !== "EXCLUDE" ? <Form.Item name="availableFromAt" label="Disponible à partir du (facultatif)"><DatePicker showTime style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") === "INCLUDE" ? <Form.Item name="priority" label="Priorité (0 à 10000)"><InputNumber min={0} max={10000} precision={0} style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
