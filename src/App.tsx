@@ -47,6 +47,7 @@ import {
   ExclamationCircleOutlined,
   StopOutlined,
   NotificationOutlined,
+  SearchOutlined,
 } from "@ant-design/icons";
 import { ColorModeContextProvider } from "./contexts/color-mode";
 import { API_URL, PROJECT_ID } from "@/configs/app.config";
@@ -385,6 +386,11 @@ function App() {
                     icon: <NotificationOutlined />,
                     label: "Badges tableau de bord pro",
                   },
+                },
+                {
+                  name: "admin/reverse-search-v2",
+                  list: "/admin/reverse-search-v2",
+                  meta: { icon: <SearchOutlined />, label: "Reverse Search V2" },
                 },
                 {
                   name: "configs",
