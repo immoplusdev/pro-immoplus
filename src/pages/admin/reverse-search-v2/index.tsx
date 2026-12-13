@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
 import axios from "axios";
 import { useList } from "@refinedev/core";
 import type { ColumnsType } from "antd/es/table";
@@ -12,9 +12,10 @@ const BASE = `${API_URL}/admin/reverse-searches/v2`;
 
 type Session = { sessionId: string; status: string; customerId: string | null; guest: boolean; seriesId: string; createdAt: string; wavesCount: number; paymentsCount: number };
 type Candidate = { listingId: string; position: number; title?: string; score?: number; control: null | { decision: string; targetWave?: number | null; availableFromAt?: string | null; priority?: number; reason: string } };
-type CandidateResponse = { sessionId: string; seriesId: string; nextWaveNumber: number; waveSize: number; candidates: Candidate[] };
+type CandidateResponse = { sessionId: string; seriesId: string; nextWaveNumber: number; waveSize: number; criteria: { checkIn: string; checkOut: string; guests: number }; candidates: Candidate[] };
 type Envelope<T> = { data: T };
 type ResidenceOption = { id: string; nom?: string | null; ville?: { nom?: string | null } | string | null; commune?: { nom?: string | null } | string | null; statusValidation?: string | null; residenceDisponible?: boolean | number | null };
+type ResidenceEligibility = { residenceId: string; stay: { checkIn: string; checkOut: string; guests: number }; checks: { validated: boolean; active: boolean; capacity: boolean; hostEligible: boolean; stayAvailable: boolean }; blockers: string[] };
 
 const relationName = (value: ResidenceOption["ville"]) => typeof value === "object" && value ? value.nom : typeof value === "string" ? value : null;
 
@@ -37,6 +38,9 @@ export function ReverseSearchV2AdminPage() {
   const [editing, setEditing] = useState<Candidate>();
   const [manualInclude, setManualInclude] = useState(false);
   const [residenceSearch, setResidenceSearch] = useState("");
+  const [selectedResidenceIds, setSelectedResidenceIds] = useState<string[]>([]);
+  const [eligibilityByResidence, setEligibilityByResidence] = useState<Record<string, ResidenceEligibility | null>>({});
+  const [loadingEligibility, setLoadingEligibility] = useState(false);
   const [form] = Form.useForm();
   const residenceSearchQuery = useList<ResidenceOption>({
     resource: "residences",
@@ -81,7 +85,31 @@ export function ReverseSearchV2AdminPage() {
     setEditing({ listingId: "", position: 0, control: null });
     form.resetFields();
     setResidenceSearch("");
-    form.setFieldsValue({ decision: "INCLUDE", priority: 0, availableFromAt: null, residenceIds: [] });
+    setSelectedResidenceIds([]);
+    setEligibilityByResidence({});
+    form.setFieldsValue({ decision: "INCLUDE", priority: 0, availableFromAt: null, residenceIds: [], forceHostEligibility: false, forceAvailability: false });
+  };
+
+  const inspectResidences = async (ids: string[]) => {
+    setSelectedResidenceIds(ids);
+    setEligibilityByResidence({});
+    if (!selected || ids.length === 0) return;
+    setLoadingEligibility(true);
+    try {
+      const entries = await Promise.all(ids.map(async (id) => {
+        try {
+          const { data } = await axiosInstance.get<Envelope<ResidenceEligibility>>(
+            `${BASE}/sessions/${encodeURIComponent(selected)}/residences/${encodeURIComponent(id)}/eligibility`,
+          );
+          return [id, data.data] as const;
+        } catch {
+          return [id, null] as const;
+        }
+      }));
+      setEligibilityByResidence(Object.fromEntries(entries));
+    } finally {
+      setLoadingEligibility(false);
+    }
   };
 
   const submitControl = async () => {
@@ -98,7 +126,7 @@ export function ReverseSearchV2AdminPage() {
           try {
             await axiosInstance.patch(
               `${BASE}/sessions/${encodeURIComponent(selected)}/candidates/${encodeURIComponent(id)}`,
-              { decision: "INCLUDE", reason: values.reason, priority: values.priority ?? 0, availableFromAt: values.availableFromAt ? values.availableFromAt.toISOString() : null },
+              { decision: "INCLUDE", reason: values.reason, priority: values.priority ?? 0, availableFromAt: values.availableFromAt ? values.availableFromAt.toISOString() : null, forceHostEligibility: values.forceHostEligibility === true, forceAvailability: values.forceAvailability === true },
               { idempotencyKey: crypto.randomUUID() },
             );
             succeeded += 1;
@@ -153,6 +181,7 @@ export function ReverseSearchV2AdminPage() {
             showSearch
             filterOption={false}
             onSearch={setResidenceSearch}
+            onChange={(ids: string[]) => void inspectResidences(ids)}
             loading={residenceSearchQuery.isFetching}
             placeholder="Rechercher dans toutes les résidences (2 caractères minimum)"
             notFoundContent={residenceSearch.trim().length < 2 ? "Saisissez au moins 2 caractères" : residenceSearchQuery.isFetching ? "Recherche…" : residenceSearchQuery.isError ? "Recherche impossible" : "Aucune résidence trouvée"}
@@ -162,7 +191,29 @@ export function ReverseSearchV2AdminPage() {
             })}
           />
         </Form.Item> : null}
-        {manualInclude ? <><Form.Item name="decision" hidden><Input /></Form.Item><Text type="secondary">Décision : inclusion dans la prochaine vague. L’API vérifiera l’admissibilité et la disponibilité de la résidence.</Text></> : <Form.Item name="decision" label="Décision" rules={[{ required: true }]}><Select options={[{ value: "INCLUDE", label: "Inclure dans la prochaine vague" }, { value: "DEFER", label: "Reporter à une vague ultérieure" }, { value: "EXCLUDE", label: "Exclure de cette série" }]} /></Form.Item>}
+        {manualInclude && selectedResidenceIds.length > 0 ? <>
+          <div style={{ marginBottom: 12 }}>
+            <Text strong>Contrôles pour le séjour de la session</Text>
+            {loadingEligibility ? <div><Spin size="small" /> <Text type="secondary"> Vérification des critères…</Text></div> : null}
+            {selectedResidenceIds.map((id) => {
+              const status = eligibilityByResidence[id];
+              return <div key={id} style={{ marginTop: 8 }}>
+                <Text>{id}: </Text>{status ? <>
+                  <Tag color={status.checks.hostEligible ? "green" : "red"}>Hôte V2 {status.checks.hostEligible ? "admis" : "non admis"}</Tag>
+                  <Tag color={status.checks.stayAvailable ? "green" : "red"}>Nuits {status.checks.stayAvailable ? "confirmées" : "à vérifier"}</Tag>
+                  {!status.checks.validated || !status.checks.active || !status.checks.capacity ? <Tag color="red">Validation, statut ou capacité bloquant</Tag> : null}
+                  {status.blockers.length ? <Text type="secondary">{status.blockers.join(", ")}</Text> : null}
+                </> : <Text type="secondary">Critères indisponibles pour cette résidence.</Text>}
+              </div>;
+            })}
+          </div>
+          <Form.Item name="forceHostEligibility" valuePropName="checked"><Checkbox>Forcer l’admission de l’hôte au programme V2</Checkbox></Form.Item>
+          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="L’admission V2 s’applique à toutes les résidences de cet hôte." />
+          <Form.Item name="forceAvailability" valuePropName="checked"><Checkbox>Confirmer administrativement les nuits du séjour</Checkbox></Form.Item>
+          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Confirmez les nuits uniquement après vérification réelle auprès de l’hôte. Une nuit occupée ne sera jamais remplacée." />
+          <Form.Item name="decision" hidden><Input /></Form.Item>
+          <Text type="secondary">L’ajout ne contourne pas la validation, la publication ni la capacité du logement.</Text>
+        </> : manualInclude ? <><Form.Item name="decision" hidden><Input /></Form.Item><Text type="secondary">Sélectionnez des résidences pour voir les critères de cette session.</Text></> : <Form.Item name="decision" label="Décision" rules={[{ required: true }]}><Select options={[{ value: "INCLUDE", label: "Inclure dans la prochaine vague" }, { value: "DEFER", label: "Reporter à une vague ultérieure" }, { value: "EXCLUDE", label: "Exclure de cette série" }]} /></Form.Item>}
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") === "DEFER" ? <Form.Item name="targetWave" label="Vague cible"><InputNumber min={candidates?.nextWaveNumber ?? 1} precision={0} style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") !== "EXCLUDE" ? <Form.Item name="availableFromAt" label="Disponible à partir du (facultatif)"><DatePicker showTime style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
         <Form.Item noStyle shouldUpdate={(a, b) => a.decision !== b.decision}>{({ getFieldValue }) => getFieldValue("decision") === "INCLUDE" ? <Form.Item name="priority" label="Priorité (0 à 10000)"><InputNumber min={0} max={10000} precision={0} style={{ width: "100%" }} /></Form.Item> : null}</Form.Item>
