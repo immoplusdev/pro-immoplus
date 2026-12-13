@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
 import axios from "axios";
+import { useList } from "@refinedev/core";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { API_URL } from "@/configs/app.config";
@@ -13,8 +14,9 @@ type Session = { sessionId: string; status: string; customerId: string | null; g
 type Candidate = { listingId: string; position: number; title?: string; score?: number; control: null | { decision: string; targetWave?: number | null; availableFromAt?: string | null; priority?: number; reason: string } };
 type CandidateResponse = { sessionId: string; seriesId: string; nextWaveNumber: number; waveSize: number; candidates: Candidate[] };
 type Envelope<T> = { data: T };
-type ResidenceOption = { residenceId: string; name?: string | null; commune?: string | null; address?: string | null; pricePerNight?: number };
-type ResidenceSearchResponse = { sessionId: string; query: string; total: number; residences: ResidenceOption[] };
+type ResidenceOption = { id: string; nom?: string | null; ville?: { nom?: string | null } | string | null; commune?: { nom?: string | null } | string | null; statusValidation?: string | null; residenceDisponible?: boolean | number | null };
+
+const relationName = (value: ResidenceOption["ville"]) => typeof value === "object" && value ? value.nom : typeof value === "string" ? value : null;
 
 function apiErrorText(error: unknown, fallback: string) {
   if (!axios.isAxiosError(error)) return fallback;
@@ -35,43 +37,13 @@ export function ReverseSearchV2AdminPage() {
   const [editing, setEditing] = useState<Candidate>();
   const [manualInclude, setManualInclude] = useState(false);
   const [residenceSearch, setResidenceSearch] = useState("");
-  const [residenceOptions, setResidenceOptions] = useState<ResidenceOption[]>([]);
-  const [searchingResidences, setSearchingResidences] = useState(false);
-  const [residenceSearchFailed, setResidenceSearchFailed] = useState(false);
   const [form] = Form.useForm();
-
-  useEffect(() => {
-    const query = residenceSearch.trim();
-    if (!manualInclude || !selected || query.length < 2) {
-      setResidenceOptions([]);
-      setSearchingResidences(false);
-      setResidenceSearchFailed(false);
-      return;
-    }
-    const controller = new AbortController();
-    const timeout = window.setTimeout(async () => {
-      setSearchingResidences(true);
-      setResidenceSearchFailed(false);
-      try {
-        const { data } = await axiosInstance.get<Envelope<ResidenceSearchResponse>>(
-          `${BASE}/sessions/${encodeURIComponent(selected)}/residences/search`,
-          { params: { q: query, limit: 20 }, signal: controller.signal },
-        );
-        setResidenceOptions(data.data?.residences ?? []);
-      } catch {
-        if (!controller.signal.aborted) {
-          setResidenceOptions([]);
-          setResidenceSearchFailed(true);
-        }
-      } finally {
-        if (!controller.signal.aborted) setSearchingResidences(false);
-      }
-    }, 250);
-    return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [manualInclude, residenceSearch, selected]);
+  const residenceSearchQuery = useList<ResidenceOption>({
+    resource: "residences",
+    pagination: { current: 1, pageSize: 20 },
+    filters: [{ field: "q", operator: "contains", value: residenceSearch.trim() }],
+    queryOptions: { enabled: manualInclude && residenceSearch.trim().length >= 2, keepPreviousData: true },
+  });
 
   const loadSessions = useCallback(async () => {
     setBusy(true);
@@ -181,12 +153,12 @@ export function ReverseSearchV2AdminPage() {
             showSearch
             filterOption={false}
             onSearch={setResidenceSearch}
-            loading={searchingResidences}
-            placeholder="Rechercher une résidence admissible (nom, adresse ou identifiant)"
-            notFoundContent={residenceSearch.trim().length < 2 ? "Saisissez au moins 2 caractères" : searchingResidences ? "Recherche…" : residenceSearchFailed ? "Recherche impossible" : "Aucune résidence admissible pour ce séjour"}
-            options={residenceOptions.map((residence) => {
-              const place = [residence.commune, residence.address].filter(Boolean).join(" · ");
-              return { value: residence.residenceId, label: `${residence.name || "Sans nom"}${place ? ` · ${place}` : ""} · ${residence.residenceId}` };
+            loading={residenceSearchQuery.isFetching}
+            placeholder="Rechercher dans toutes les résidences (2 caractères minimum)"
+            notFoundContent={residenceSearch.trim().length < 2 ? "Saisissez au moins 2 caractères" : residenceSearchQuery.isFetching ? "Recherche…" : residenceSearchQuery.isError ? "Recherche impossible" : "Aucune résidence trouvée"}
+            options={(residenceSearchQuery.data?.data ?? []).map((residence) => {
+              const place = [relationName(residence.ville), relationName(residence.commune)].filter(Boolean).join(" · ");
+              return { value: residence.id, label: `${residence.nom || "Sans nom"}${place ? ` · ${place}` : ""} · ${residence.id}` };
             })}
           />
         </Form.Item> : null}
