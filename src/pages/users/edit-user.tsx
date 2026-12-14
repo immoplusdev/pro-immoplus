@@ -21,6 +21,7 @@ import { ClientStatisticsSection } from "@/components/admin/clients-statistiques
 import { CreateReservationButton } from "@/components/admin/reservation-creation/CreateReservationButton";
 import { ClientBookingModeCard } from "./components/client-booking-mode-card";
 import { UserWarningsTab } from "./components/user-warnings-tab";
+import { ProReferralTab } from "./components/pro-referral-tab";
 
 const localStorageProvider = getLocalStorageProvider();
 
@@ -72,6 +73,8 @@ export const EditUser: React.FC = () => {
         ? "residences"
         : isAdmin && isPro && requestedTab === "avertissements"
           ? "avertissements"
+        : isAdmin && isPro && requestedTab === "parrainage"
+          ? "parrainage"
           : canViewClientStats && requestedTab === "statistiques"
             ? "statistiques"
             : "informations";
@@ -122,6 +125,9 @@ export const EditUser: React.FC = () => {
       : []),
     ...(isAdmin && isPro && userId
       ? [{ key: "avertissements", label: "Avertissements", children: <UserWarningsTab userId={userId} /> }]
+      : []),
+    ...(isAdmin && isPro && userId
+      ? [{ key: "parrainage", label: "Parrainage", children: <ProReferralTab userId={userId} /> }]
       : []),
   ];
 

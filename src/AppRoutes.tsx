@@ -137,6 +137,7 @@ import { FailureReasonList } from "@/pages/failure-reasons";
 import { ResidenceRejectionReasonList } from "@/pages/residence-rejection-reasons";
 import { ProDashboardBadgesPage } from "@/pages/admin/pro-dashboard-badges";
 import { ProWarningsAdminPage } from "@/pages/admin/warnings";
+import { ReverseSearchV2AdminPage } from "@/pages/admin/reverse-search-v2";
 import { AdminRoute } from "@/components/auth/admin-route";
 import { ResourceRoute } from "@/components/auth/resource-route";
 
@@ -388,6 +389,9 @@ export function AppRoutes() {
         </Route>
         <Route path={"/admin/warnings"} element={<AdminRoute />}>
           <Route index element={<ProWarningsAdminPage />} />
+        </Route>
+        <Route path={"/admin/reverse-search-v2"} element={<AdminRoute />}>
+          <Route index element={<ReverseSearchV2AdminPage />} />
         </Route>
         <Route path={"/failure-reasons"} element={<AdminRoute />}>
           <Route index element={<FailureReasonList />} />
