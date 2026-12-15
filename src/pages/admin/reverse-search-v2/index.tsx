@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tabs, Tag, Typography, message } from "antd";
 import axios from "axios";
 import { useList } from "@refinedev/core";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { API_URL } from "@/configs/app.config";
 import { axiosInstance } from "@/lib/providers/utils/axios";
+import { AvailabilityConfirmationTab } from "./availability-confirmation-tab";
 
 const { Title, Text } = Typography;
 const BASE = `${API_URL}/admin/reverse-searches/v2`;
@@ -16,6 +17,7 @@ type CandidateResponse = { sessionId: string; seriesId: string; nextWaveNumber: 
 type Envelope<T> = { data: T };
 type ResidenceOption = { id: string; nom?: string | null; ville?: { nom?: string | null } | string | null; commune?: { nom?: string | null } | string | null; statusValidation?: string | null; residenceDisponible?: boolean | number | null };
 type ResidenceEligibility = { residenceId: string; stay: { checkIn: string; checkOut: string; guests: number }; checks: { validated: boolean; active: boolean; capacity: boolean; hostEligible: boolean; stayAvailable: boolean }; blockers: string[] };
+type TestScenario = { scenarioId: string; residenceIds: string[]; residenceCount: number; commune: string | null; checkIn: string; checkOut: string; guests: number; address: string; latitude: number; longitude: number; requiresAdminConfirmation: boolean };
 
 const relationName = (value: ResidenceOption["ville"]) => typeof value === "object" && value ? value.nom : typeof value === "string" ? value : null;
 const isValidatedAndActive = (residence: ResidenceOption) =>
@@ -42,6 +44,8 @@ export function ReverseSearchV2AdminPage() {
   const [manualInclude, setManualInclude] = useState(false);
   const [testPrepareOpen, setTestPrepareOpen] = useState(false);
   const [testPrepareResult, setTestPrepareResult] = useState<Record<string, unknown>>();
+  const [testScenarios, setTestScenarios] = useState<TestScenario[]>([]);
+  const [loadingTestScenarios, setLoadingTestScenarios] = useState(false);
   const [residenceSearch, setResidenceSearch] = useState("");
   const [selectedResidenceIds, setSelectedResidenceIds] = useState<string[]>([]);
   const [eligibilityByResidence, setEligibilityByResidence] = useState<Record<string, ResidenceEligibility | null>>({});
@@ -126,6 +130,26 @@ export function ReverseSearchV2AdminPage() {
     }
   };
 
+  const findTestScenarios = async () => {
+    try {
+      const values = testPrepareForm.getFieldsValue();
+      setLoadingTestScenarios(true);
+      const { data } = await axiosInstance.post<Envelope<{ scenarios: TestScenario[] }>>(`${BASE}/test-residences/scenarios`, {
+        from: values.dateRange?.[0]?.format("YYYY-MM-DD"),
+        to: values.dateRange?.[1]?.add(1, "day").format("YYYY-MM-DD"),
+        guests: values.guests ?? 1,
+      });
+      setTestScenarios(data.data.scenarios ?? []);
+      if (!data.data.scenarios?.length) message.info("Aucun scénario préparables trouvé sur cette période. Essayez d’élargir les dates.");
+    } catch (error) { message.error(apiErrorText(error, "Impossible de rechercher des scénarios.")); }
+    finally { setLoadingTestScenarios(false); }
+  };
+
+  const selectTestScenario = (scenario: TestScenario) => {
+    testPrepareForm.setFieldsValue({ residenceIds: scenario.residenceIds, stayRange: [dayjs(scenario.checkIn), dayjs(scenario.checkOut)], guests: scenario.guests });
+    message.success(`${scenario.residenceCount} résidence(s) sélectionnée(s) pour ${scenario.commune ?? "la zone"}.`);
+  };
+
   const inspectResidences = async (ids: string[]) => {
     setSelectedResidenceIds(ids);
     setEligibilityByResidence({});
@@ -199,16 +223,29 @@ export function ReverseSearchV2AdminPage() {
   ];
 
   return <div style={{ padding: 24 }}>
-    <Space align="center" style={{ width: "100%", justifyContent: "space-between", marginBottom: 20 }}><div><Title level={3} style={{ margin: 0 }}>Reverse Search V2</Title><Text type="secondary">Sessions et contrôle des résidences proposées dans les prochaines vagues.</Text></div><Space><Button onClick={openTestPreparation}>Préparer un test mobile</Button><Button onClick={() => void loadSessions()}>Actualiser</Button></Space></Space>
-    <Alert type="info" showIcon style={{ marginBottom: 16 }} message="Les décisions ne modifient pas les vagues déjà créées. Chaque modification exige un motif et est journalisée." />
-    <Card title="Sessions récentes" style={{ marginBottom: 20 }}>
-      <Table rowKey="sessionId" loading={busy} dataSource={sessions} size="small" pagination={{ pageSize: 10 }} scroll={{ x: 760 }} columns={[
-        { title: "Session", dataIndex: "sessionId", ellipsis: true }, { title: "Statut", dataIndex: "status", width: 130 }, { title: "Série", dataIndex: "seriesId", ellipsis: true }, { title: "Vagues", dataIndex: "wavesCount", width: 80 }, { title: "Paiements", dataIndex: "paymentsCount", width: 100 }, { title: "Créée le", dataIndex: "createdAt", width: 160, render: (value: string) => value ? dayjs(value).format("DD/MM/YYYY HH:mm") : "—" }, { title: "", width: 130, render: (_: unknown, row: Session) => <Button type={selected === row.sessionId ? "primary" : "default"} size="small" onClick={() => void loadCandidates(row.sessionId)}>Voir candidates</Button> },
-      ]} />
-    </Card>
-    {selected && <Card title={`Candidates · ${selected}`} extra={<Space><Button onClick={openManualInclude}>Ajouter par identifiant</Button>{candidates && <Text type="secondary">Prochaine vague : {candidates.nextWaveNumber} · Taille : {candidates.waveSize}</Text>}</Space>}>
-      {loadingCandidates ? <Spin /> : candidates ? <Table rowKey="listingId" dataSource={candidates.candidates} columns={columns} size="small" pagination={{ pageSize: 10 }} scroll={{ x: 900 }} locale={{ emptyText: "Aucune candidate automatiquement éligible. Vous pouvez ajouter une résidence par identifiant." }} /> : <Text type="secondary">L’aperçu n’a pas pu être chargé. L’erreur API affichée indique maintenant la cause.</Text>}
-    </Card>}
+    <Space align="center" style={{ width: "100%", justifyContent: "space-between", marginBottom: 20 }}><div><Title level={3} style={{ margin: 0 }}>Reverse Search V2</Title><Text type="secondary">Sessions, disponibilité et contrôle des résidences proposées.</Text></div><Space><Button onClick={openTestPreparation}>Préparer un test mobile</Button><Button onClick={() => void loadSessions()}>Actualiser</Button></Space></Space>
+    <Tabs items={[
+      {
+        key: "sessions",
+        label: "Sessions et candidates",
+        children: <>
+          <Alert type="info" showIcon style={{ marginBottom: 16 }} message="Les décisions ne modifient pas les vagues déjà créées. Chaque modification exige un motif et est journalisée." />
+          <Card title="Sessions récentes" style={{ marginBottom: 20 }}>
+            <Table rowKey="sessionId" loading={busy} dataSource={sessions} size="small" pagination={{ pageSize: 10 }} scroll={{ x: 760 }} columns={[
+              { title: "Session", dataIndex: "sessionId", ellipsis: true }, { title: "Statut", dataIndex: "status", width: 130 }, { title: "Série", dataIndex: "seriesId", ellipsis: true }, { title: "Vagues", dataIndex: "wavesCount", width: 80 }, { title: "Paiements", dataIndex: "paymentsCount", width: 100 }, { title: "Créée le", dataIndex: "createdAt", width: 160, render: (value: string) => value ? dayjs(value).format("DD/MM/YYYY HH:mm") : "—" }, { title: "", width: 130, render: (_: unknown, row: Session) => <Button type={selected === row.sessionId ? "primary" : "default"} size="small" onClick={() => void loadCandidates(row.sessionId)}>Voir candidates</Button> },
+            ]} />
+          </Card>
+          {selected && <Card title={`Candidates · ${selected}`} extra={<Space><Button onClick={openManualInclude}>Ajouter par identifiant</Button>{candidates && <Text type="secondary">Prochaine vague : {candidates.nextWaveNumber} · Taille : {candidates.waveSize}</Text>}</Space>}>
+            {loadingCandidates ? <Spin /> : candidates ? <Table rowKey="listingId" dataSource={candidates.candidates} columns={columns} size="small" pagination={{ pageSize: 10 }} scroll={{ x: 900 }} locale={{ emptyText: "Aucune candidate automatiquement éligible. Vous pouvez ajouter une résidence par identifiant." }} /> : <Text type="secondary">L’aperçu n’a pas pu être chargé. L’erreur API affichée indique maintenant la cause.</Text>}
+          </Card>}
+        </>,
+      },
+      {
+        key: "availability",
+        label: "Confirmer une disponibilité",
+        children: <AvailabilityConfirmationTab sessions={sessions} onUpdated={loadCandidates} />,
+      },
+    ]} />
     <Modal title={manualInclude ? "Ajouter une résidence à la prochaine vague" : "Contrôler cette résidence"} open={!!editing} onCancel={() => { setEditing(undefined); setManualInclude(false); }} onOk={() => void submitControl()} okText="Enregistrer" destroyOnClose>
       <Form form={form} layout="vertical">
         {manualInclude ? <Form.Item name="residenceIds" label="Résidences à ajouter" rules={[{ required: true, type: "array", min: 1, message: "Sélectionnez au moins une résidence." }]}>
@@ -273,11 +310,14 @@ export function ReverseSearchV2AdminPage() {
       </> : <>
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="Cette opération modifie les données dev réelles." description="L’admission V2 est globale à l’hôte et reste active jusqu’à révocation manuelle. Les nuits choisies seront confirmées jusqu’à expiration après le séjour. Les nuits occupées ou avec réservation ne seront pas forcées." />
         <Form form={testPrepareForm} layout="vertical">
-          <Form.Item name="residenceIds" label="Résidences à préparer (même commune et proches de moins de 5 km)" rules={[{ required: true, type: "array", min: 1, max: 20 }]}>
+          <Form.Item name="dateRange" label="Période de recherche des scénarios" rules={[{ required: true, message: "Choisissez une période." }]}><DatePicker.RangePicker style={{ width: "100%" }} disabledDate={(date) => date.isBefore(dayjs(), "day")} /></Form.Item>
+          <Form.Item name="guests" label="Voyageurs" initialValue={1}><InputNumber min={1} max={20} precision={0} style={{ width: "100%" }} /></Form.Item>
+          <Button onClick={() => void findTestScenarios()} loading={loadingTestScenarios} style={{ marginBottom: 12 }}>Rechercher automatiquement des scénarios</Button>
+          {testScenarios.length ? <div style={{ marginBottom: 16 }}><Text strong>Scénarios trouvés — sélectionnez-en un :</Text>{testScenarios.map((scenario) => <Card key={scenario.scenarioId} size="small" style={{ marginTop: 8 }} title={`${scenario.commune ?? "Zone"} · ${scenario.checkIn} → ${scenario.checkOut}`} extra={<Button type="link" onClick={() => selectTestScenario(scenario)}>Utiliser</Button>}><Text>{scenario.residenceCount} résidences · {scenario.guests} voyageur(s)</Text>{scenario.requiresAdminConfirmation ? <Tag color="orange" style={{ marginLeft: 8 }}>Confirmation admin requise à la préparation</Tag> : <Tag color="green" style={{ marginLeft: 8 }}>Nuits déjà confirmées</Tag>}</Card>)}</div> : null}
+          <Form.Item name="residenceIds" label="Résidences à préparer (dans le rayon de 5 km du centre du scénario, communes différentes admises)" rules={[{ required: true, type: "array", min: 1, max: 20 }]}>
             <Select mode="multiple" showSearch filterOption={false} onSearch={setResidenceSearch} loading={residenceSearchQuery.isFetching} placeholder="Rechercher les résidences validées (2 caractères minimum)" notFoundContent={residenceSearch.trim().length < 2 ? "Saisissez au moins 2 caractères" : residenceSearchQuery.isFetching ? "Recherche…" : "Aucune résidence validée trouvée"} options={(residenceSearchQuery.data?.data ?? []).filter(isValidatedAndActive).map((residence) => ({ value: residence.id, label: `${residence.nom || "Sans nom"} · ${relationName(residence.commune) || relationName(residence.ville) || ""} · ${residence.id}` }))} />
           </Form.Item>
           <Form.Item name="stayRange" label="Dates du séjour de test" rules={[{ required: true, message: "Choisissez les dates du séjour." }]}><DatePicker.RangePicker style={{ width: "100%" }} disabledDate={(date) => date.isBefore(dayjs(), "day")} /></Form.Item>
-          <Form.Item name="guests" label="Voyageurs (par défaut : 1)" rules={[{ required: true, type: "number", min: 1, max: 20 }]}><InputNumber min={1} max={20} precision={0} style={{ width: "100%" }} /></Form.Item>
           <Form.Item name="reason" label="Motif obligatoire" rules={[{ required: true, min: 3, max: 500 }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
           <Form.Item name="confirmRealChanges" valuePropName="checked" rules={[{ validator: (_, value) => value ? Promise.resolve() : Promise.reject(new Error("Confirmez que vous comprenez les changements sur les données dev réelles.")) }]}><Checkbox>Je confirme la préparation réelle des hôtes et disponibilités sur l’environnement dev.</Checkbox></Form.Item>
         </Form>
